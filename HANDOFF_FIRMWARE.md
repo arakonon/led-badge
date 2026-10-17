@@ -1,6 +1,6 @@
 # Handoff: Open-Source-Firmware auf dem LED-Badge
 
-Stand: 17.10.2026, ca. 21:45. Für einen neuen Chat: diese Datei lesen, bei Bedarf auch `~/led-badge/README.md`.
+Stand: 18.10.2026, ca. 00:15. Für einen neuen Chat: diese Datei lesen, bei Bedarf auch `~/led-badge/README.md`.
 Nutzer spricht Deutsch. Commits ohne Claude als Co-Author (globale CLAUDE.md). `~/led-badge` ist seit 17.10. ein
 Git-Repo, **privat auf GitHub: https://github.com/arakonon/led-badge** (Branch `main`). Es versioniert auch die Dateien
 in `firmware/` als normale Dateien. `firmware/.git` (Upstream-Verlauf) bleibt trotzdem erhalten und wird vom äußeren
@@ -11,32 +11,55 @@ Dateien `src/anim.c/.h` und `src/flashtest.c/.h` sind untracked, also nur in `gi
 ## Aktueller Stand
 - Die **Open-Source-Firmware** [fossasia/badgemagic-firmware](https://github.com/fossasia/badgemagic-firmware) läuft auf
   dem Badge. Die **OEM-Firmware ist weg**, ein Backup war wegen des Leseschutzes nicht möglich (Nutzer hat zugestimmt)
-- Auf dem Badge (seit 17.10., 21:33): `~/led-badge/firmware/build/b1144c-ft/anim.bin` = Standard-Build plus
-  `-DFLASHTEST=1` (master `b2137f0` + 19 lokale Patches, s. u.), im Flash ab 0x30000 liegt Bad Apple (ANIM v1)
-- **Getestet und ok:** Splash, flimmerfreie Anzeige, Menü mit beiden Tasten, Spiele, BLE-Upload
-  (`~/led-badge/badge --ble "Hallo"`, vorher am Badge BT-PAIRING wählen), ANIMATION zeigt die Nachricht, OFF und
-  Aufwecken per KEY1, Ladebildschirm per Taste verlassbar
-- **Seit 17.10. abends behoben und getestet:** kein Flackern mehr im Menü, gleichmäßige Helligkeit (Patch 14),
-  Bitmaps normal (Patch 15), **Bootloader per KEY2 lang** (Patch 11, Bootloader laut USB-Log um 20:02 und 20:08 erreicht, beide Male
-  per KEY2 ohne C3 angefordert; der Nutzer hat das nicht ausdrücklich bestätigt, aber auch nicht widersprochen)
+- Auf dem Badge (seit 18.10., 00:00): `~/led-badge/firmware/build/b1144c/badgemagic-ch582.bin` = **Standard-Build ohne
+  FLASHTEST** (master `b2137f0` + Patches 1–16 und 20–29, s. u.). Rückmeldung zu den neuen Stufen 12 %/5 % steht aus. Im Speicher zuletzt: „Alter Weg mit PIN ♥“.
+  **SECURITY ist am Badge gerade AN** (zum Testen eingeschaltet, Nutzer entscheidet, ob es so bleibt)
+- Menüpunkt **SETTINGS** (ersetzt SECURITY im Hauptmenü): BRIGHTNESS (live, gespeichert) und SECURITY. Am Badge
+  getestet: Helligkeit bleibt nach OFF/Ein erhalten, PIN-Schutz für beide Upload-Wege, falsche PIN wird abgelehnt
+- Badge Studio: Quellen **Video / Text / Zeichnen**, nur noch Open-Source-Firmware (Hersteller-Umschalter entfernt),
+  PIN-Feld, beim Zeichnen „Neues Bild übernimmt das aktuelle“ (Standard an). Text und Zeichnung per Studio an den
+  Badge gesendet (getestet). Die alten Werkzeuge für die Hersteller-Firmware liegen unverändert in `legacy/`
+  (`legacy/gui.py` auf Port 8766 mit `legacy/gui/`, `legacy/video.py`, `legacy/pong.py`)
+- **Umbau „Animationen im Code-Flash“ ist fertig und am Badge getestet** (Patches 20–27):
+  - Animationsspeicher 256 KB ab 0x30000 mit Inhaltsverzeichnis (bis 32 Einträge, je eigene Bildrate und
+    Wiederholungen), gültig erst nach CRC-Prüfung (Format im Kopf von `src/store.h`)
+  - Neuer BLE-Upload-Dienst 0xF070/0xF071 mit Fortsetzen nach Abbruch (getestet: Abbruch bei 39 KB, zweiter Lauf
+    setzte bei 40,6 KB fort), Gegenstück `tools/anim_upload.py`
+  - ANIMATION spielt nur noch aus dem Flash (`src/player.c`), KEY1 kurz = Pause, KEY2 kurz = festhalten/nächster
+  - Alter Weg (Hersteller-App, `badge --ble`): der Badge wandelt nach dem Empfang ins neue Format um
+    (`src/legacyconv.c`, alle 9 Effekte plus Blinken/Lauflicht, bildgenau gegen die alten Effekt-Funktionen getestet)
+  - Speicher übersteht Aus/Ein, Bootloader und **Firmware-Updates** (am Badge geprüft, 22:28)
+  - Anzeige beim Empfang: „RX xx %“, beim Umwandeln „SAVE xx %“, beim Prüfen „CHECK“, danach „SAVED / BT OFF“
+  - FTEST/BLETEST/ANIM sind aus dem Menü (nur noch mit `-DFLASHTEST=1`, **überschreiben dann den Speicher**)
+- Mac-Seite fertig: `tools/anim_upload.py`, `badge --anim`, `video.py` (nur noch Open Source, `--os` wird still
+  akzeptiert), Badge Studio ( Echtzeit / Jedes N-te / Zeitraffer, Größe exakt im Browser berechnet). Alles am Badge getestet
 - **USB geht im Normalbetrieb nicht** (Upstream-Bug #152, auch mit den offiziellen Builds; der Badge taucht gar nicht
-  am USB auf). Der Bootloader per USB funktioniert. Deshalb gehen gerade weder Badge Studio noch `badge` ohne `--ble`
-- BT-Symbol, das nach BT-PAIRING über dem Menü stehen blieb: trat einmal auf, laut Nutzer zuletzt nicht mehr
+  am USB auf). Der Bootloader per USB funktioniert (KEY2 lang, am 17.10. mehrfach per USB-Log belegt)
+- Geprüft und verworfen (17.10., 23:40): LED-Interrupt komplett im RAM (Flackern beim Flash-Schreiben blieb, die
+  CPU steht im ROM-Code offenbar ganz, kostete 656 B Heap) und `TxNumEvent` 4 (20 statt 16–18 KB/s, im
+  Rauschen). Beides zurückgenommen. Das Flackern beim Upload findet der Nutzer optisch gut
 
-## Nächste Schritte (Stand 17.10., 21:40; Ziel des Nutzers: so viele Frames wie möglich, z. B. Bad Apple komplett)
-Der Umbau ist beschlossen: Animationen im Code-Flash statt im RAM. Machbarkeit (Flash, BLE, Format, Player) ist
-gezeigt, alles läuft bisher nur als Test unter GAMES. Vorschlag für die Reihenfolge:
-1. Erledigt laut Nutzer: Die Animation übersteht Aus/Ein und einen Ausflug in den Bootloader. Noch offen: ein
-   Firmware-Update (wchisp löscht nur die nötigen Sektoren, sollte also klappen; beim nächsten Flashen GAMES → ANIM prüfen)
-2. **Eigentlicher Umbau:** Speicherbereich mit Inhaltsverzeichnis für mehrere Animationen, ANIMATION-Modus spielt
-   daraus. Upload-Protokoll mit Fortsetzen nach Abbruch und Prüfsumme. Altes Protokoll (Hersteller-App, Badge
-   Studio) bleibt, Texte/Bitmaps vom alten Weg werden beim Empfang ins neue Format umgewandelt, dann entfällt das
-   RAM-Problem samt Leck. FTEST/BLETEST danach aus dem Menü nehmen
-3. **Mac-Seite:** `badge.py`/`video.py`/Badge Studio auf das neue Protokoll (BLE, 15 ms anfordern, Flusskontrolle
-   über `canSendWriteWithoutResponse`), Tempo-Werte für die neue Firmware
-4. Optional: `TxNumEvent` > 1 testen (vielleicht mehr als 24 KB/s), LED-Interrupt in den RAM (kein Flackern beim
-   Flash-Schreiben), USB-Problem #152 (bräuchte USB-UART-Adapter an TX/RX, 921600 Baud)
-5. README um einen Abschnitt zur Open-Source-Firmware ergänzen (Flashen, Patches, Format, Grenzen)
+## Nächste Schritte (offen, alles optional)
+1. USB-Problem #152: bräuchte einen USB-UART-Adapter an TX/RX (921600 Baud), ohne Adapter nicht sinnvoll
+2. Erledigt 18.10.: SECURITY + PIN für alle Wege (Studio-Feld „PIN“, `--pin` bei `badge --ble`, `--anim`, `anim_upload`)
+3. Möglich: Diagnosefelder `step_max`/`rx_done` im Status wieder entfernen (schaden nicht)
+4. Nichts committet: der Nutzer hat nicht ums Committen gebeten
+
+## Ergebnisse Umbau (17.10.2026, am Badge gemessen)
+- **Verbindungsabbruch beim alten BLE-Upload** hatte drei Ursachen, alle behoben: (a) `legacy_ble_rx()` stellte beim
+  Abschluss per `RTC_InitTime()` die RTC um, nach der TMOS und BLE laufen; die Antwort aufs letzte Datenpaket kam
+  nie (Upstream-Fehler, fiel bei „Hallo“ nicht auf, weil danach keine Füllpakete mehr kamen). Jetzt nur ein Versatz
+  für die Uhr (`clock_set_time()` in `main.c`). (b) Füllpakete nach dem Ende schrieben über `data = NULL`.
+  (c) Die Umwandlung blockierte TMOS zu lange
+- **Jeder `EEPROM_READ` kostet Millisekunden** (setzt den Flash-Controller zurück): 18 Aufrufe = 147 ms am Stück.
+  Deshalb liest `lconv_open()` eine Nachricht mit einem einzigen Aufruf. Umwandlungsschritte sind jetzt auf ca.
+  5 ms begrenzt (gemessen max. 9,4 ms), mit 1,25 ms Pause dazwischen. Abschluss im GATT-Callback: 37,5 ms
+- **Regel: TMOS nie länger als ca. 10–20 ms blockieren**, schon 0,1 s trennte Verbindungen
+- Encoder in C (`anim_enc_*` in `src/anim.c`) arbeitet auf Bitfeldern in Schlangenlinie, Ausgabe byte-identisch mit
+  `tools/anim_codec.py` (Bad Apple: 64.750 B)
+- RAM: `end` = 0x20009DFC, Heap + Stack 6,6 KB (BLE-Puffer jetzt immer 8 KB, MTU 247). `malloc` liefert dank eigenem
+  `_sbrk` (`src/heap.c`, 1 KB Abstand zum Stack) jetzt NULL statt still in den Stack zu wachsen. Umwandlung braucht
+  nur die gerade bearbeitete Nachricht (2 B je Spalte)
 
 ## Ergebnisse Schritt 1: Grenzen aus dem Code (17.10.2026, noch nicht am Badge gemessen)
 - **RAM:** Heap + Stack teilen sich `end` 0x2000927C bis `_eusrstack` 0x2000B800 = **9604 B**. `_sbrk` kommt aus libnosys
@@ -104,7 +127,10 @@ gezeigt, alles läuft bisher nur als Test unter GAMES. Vorschlag für die Reihen
     CPU="-march=rv32imac_zicsr_zifencei -mabi=ilp32 -msmall-data-limit=8 -DLED_PIN_T_B6=1 -DKEY1_ACTIVE_LOW=1" \
     OPT="-Os -std=gnu17 -Wno-error=incompatible-pointer-types -Wno-error=int-conversion"
   ```
-  Solange FTEST im Menü bleiben soll: `-DFLASHTEST=1` an `CPU` anhängen und `BUILD_DIR=build/b1144c-ft` nehmen.
+  Das ist der normale Build (ohne FTEST/BLETEST). Testmenü nur mit `-DFLASHTEST=1` und `BUILD_DIR=build/b1144c-ft`,
+  das überschreibt aber den Animationsspeicher. Der Linker prüft per `ASSERT`, dass die Firmware unter 0x30000 bleibt.
+  **Host-Tests vor dem Flashen:** `~/led-badge/tools/hosttest/run_store_sim.sh` (Encoder, Umwandlung, Upload mit
+  simuliertem Flash, meldet doppelt beschriebene Flash-Wörter)
   Das Makefile linkt bei Änderungen an `Link.ld` nicht neu, dann vorher `build/b1144c/badgemagic-ch582.elf` löschen.
   Dateien in `src/main.c` und im SDK haben CRLF-Zeilenenden, die bitte erhalten (Python mit `newline=''`)
 - **Flashen:** `~/led-badge/tools/isp_flash.sh <bin>` im Hintergrund starten. Das Skript wartet 5 min (Echtzeit) auf den
@@ -121,8 +147,8 @@ gezeigt, alles läuft bisher nur als Test unter GAMES. Vorschlag für die Reihen
 - **Absturzanzeige:** Bei einem HardFault zeigt der Badge `C`=mcause und `P`=mepc an, KEY1 schaltet auf `T`=mtval und
   `S`=sp um. Auflösen mit `riscv-none-elf-addr2line -e build/b1144c/badgemagic-ch582.elf <P>`
 - **Menü (2 Tasten):** KEY1 kurz = hoch, KEY2 kurz = runter, KEY1 lang (0,5 s) = auswählen, KEY2 lang (~1 s) = zurück,
-  KEY2 > 2 s = Bootloader. In ANIMATION: KEY2 kurz = nächste Nachricht. Test-Build: GAMES = SNAKE, FLAPPY, PONG,
-  FTEST (überschreibt 0x30000 ff., also auch Bad Apple!), BLETEST, ANIM
+  KEY2 > 2 s = Bootloader. In ANIMATION: KEY1 kurz = Pause, KEY2 kurz = Eintrag festhalten / nächster.
+  GAMES = SNAKE, FLAPPY, PONG (Test-Build zusätzlich FTEST, BLETEST, ANIM, die überschreiben 0x30000 ff.)
 - **Diagnose-Firmware Pin-Scanner:** zusätzlich `-DPINSCAN=1` bauen. Sie zeigt den freien Pin an, der sich ändert,
   mit U/D für Pull-up/Pull-down
 
@@ -184,6 +210,29 @@ gezeigt, alles läuft bisher nur als Test unter GAMES. Vorschlag für die Reihen
     ab Startzeit (kein Wegdriften), am Ende von vorn. KEY1 kurz = Pause, KEY2 kurz = von vorn, KEY2 lang = Menü.
     Nach BLETEST startet KEY1 lang die empfangene Animation. RAM: nur `anim_t` (ca. 120 B)
 
+20. `store.c/.h` (neu): Animationsspeicher ab 0x30000 (Abschluss-Eintrag, Paket mit Inhaltsverzeichnis), Schreiben
+    in 256-B-Seiten mit laufendem Löschen, CRC-Prüfung im eigenen Task, Upload-Zustand (Fortsetzen), Umwandlung der
+    alten Daten als Zustandsmaschine (Probelauf für Größe, dann Schreiben; kürzt, wenn der Platz nicht reicht;
+    kurze Nachrichten bekommen Wiederholungen für mind. 3 s). Diagnose im Status: `step_max`, `rx_done`
+21. `ble/profile/upload.c` (neu) + `profile.h` + `main.c`: Upload-Dienst 0xF070/0xF071 (Protokoll im Dateikopf),
+    prüft bei SECURITY die PIN (`legacy_is_authorized()`)
+22. `player.c/.h` (neu) + `main.c`: ANIMATION spielt aus dem Speicher; bmlist, ANI_NEXT_STEP/MARQUE/FLASH entfallen.
+    Fortschrittsanzeige (`disp_progress`, `progress_begin/end`) für beide Upload-Wege
+23. `legacyconv.c/.h` (neu): alte Nachricht aus dem DataFlash → Einzelbilder (Effekte aus `animation.c`, Blinken
+    500 ms, Lauflicht 100 ms, Bildabstand = ggT der Takte)
+24. `anim.c/.h`: Encoder (`anim_enc_*`, `anim_header`) zusätzlich zum Decoder
+25. `legacyctrl.c/.h`: Umwandlung nach dem Empfang, Fortschritt, kein `RTC_InitTime()` mehr (Verbindungsabbruch),
+    Füllpakete nach dem Ende ignoriert (vorher Schreiben über NULL), Heap-Überlauf beim letzten Paket behoben
+26. `heap.c` (neu): `_sbrk` mit Grenze. `bmlist.c`: Leck behoben (`bm_free`). `ble/setup.c`: BLE-Puffer 251 B × 10,
+    8 KB immer (vorher nur FLASHTEST). `Link.ld`: `ASSERT` Firmware < 0x30000
+27. `main.c`: Uhr per Versatz (`clock_set_time`), RTC bleibt unangetastet
+28. `main.c`: Menüpunkt SETTINGS (BRIGHTNESS 4 Stufen = `badge_cfg.led_brightness` 0..3, SECURITY als Unterpunkt).
+    `config.c`: `cfg_writeflash()` löscht die DataFlash-Seiten 0x7E00–0x7FFF vor dem Schreiben (upstream schrieb ohne
+    Löschen, Einstellungen gingen dadurch vermutlich verloren). Nach dem Fix bleibt die Helligkeit erhalten (getestet)
+29. `main.c`: BRIGHTNESS mit 6 Stufen 5/12/25/50/75/100 %. Werte 0..3 wie upstream (Leuchtdauer 4/3/2/1 von 4 Ticks à
+    83 µs), neu 4 = 12 % (40 µs) und 5 = 5 % (15 µs): die LEDs gehen im Tick 0 nach `mDelayuS()` wieder aus
+    (`bright_order` im Menü sortiert dunkel → hell)
+
 **Wichtig:** Die Firmware läuft im RISC-V-**User-Modus** (Startup setzt MPP nicht). Privilegierte CSRs wie `mstatus` sind
 dort verboten (illegal instruction). Interrupts deshalb über `PFIC->IRER` abschalten
 
@@ -200,9 +249,13 @@ dort verboten (illegal instruction). Interrupts deshalb über `PFIC->IRER` absch
 
 ## Projekt-Kontext `~/led-badge`
 - Python-venv `.venv` (Python 3.14: hidapi, bleak, pillow). `uv`, Homebrew und ffmpeg sind installiert
-- `badge.py` (Header/Protokoll, USB/BLE senden, Tempo-Modell), `pong.py`, `video.py`, Badge Studio (`gui.py`, `gui/`,
-  Start per `Badge Studio.command`). Die Grenzen der OEM-Firmware stehen in der README (42 Frames/Nachricht,
+- `badge.py` (Header/Protokoll, USB/BLE senden, Tempo-Modell), `video.py`, Badge Studio (`gui.py`, `gui/`,
+  Start per `Badge Studio.command`), alte OEM-Werkzeuge in `legacy/`. Die Grenzen der OEM-Firmware stehen in der README (42 Frames/Nachricht,
   8 Nachrichten, Takt 88 ms × 18/12/9/7/5/3/2/1)
-- Neu für die Open-Source-Firmware: `tools/ble_bulktest.py` (BLE-Upload/Messung, Gegenstück BLETEST),
-  `tools/anim_codec.py` (Video → .anim), `tools/codec_study.py` (Kompressionsvergleich), `anim/*.anim`,
-  Quellvideo `BadApple.mp4` (480×360, 30 FPS, 6572 Frames)
+- Neu für die Open-Source-Firmware: `tools/anim_upload.py` (Paket bauen, BLE-Upload mit Fortsetzen, `--status`,
+  auch als Modul für `gui.py`/`video.py`/`badge.py`), `tools/anim_codec.py` (Video → .anim), `tools/codec_study.py`
+  (Kompressionsvergleich), `tools/ble_bulktest.py` (alter Durchsatztest, nur mit FLASHTEST-Build),
+  `tools/ble_legacy_diag.py` (alten Upload paketweise mit Zeiten protokollieren), `tools/hosttest/` (Host-Tests),
+  `anim/*.anim` (Bad Apple, `test_ball.anim`), Quellvideo `BadApple.mp4` (480×360, 30 FPS, 6572 Frames)
+- `badge.py`: `--anim` leitet an `anim_upload` weiter, `OS_TICK_MS`/`OS_ANIM_FRAME_MS` = Tempo-Modell der
+  Open-Source-Firmware

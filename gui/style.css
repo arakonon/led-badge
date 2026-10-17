@@ -141,3 +141,25 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 .thrstrip button:hover { border-color: #3a4350; color: var(--text); }
 .thrstrip button.on { border-color: var(--accent); color: var(--text); box-shadow: 0 0 10px -3px var(--accent); }
 .thrstrip canvas { width: 100%; aspect-ratio: 4 / 1; display: block; border-radius: 3px; image-rendering: pixelated; }
+
+.pinrow { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+.pinrow label { font-weight: 600; font-size: 13px; }
+.pinrow input { width: 72px; text-align: center; letter-spacing: 4px; font-family: "SF Mono", ui-monospace, Menlo, monospace; }
+
+/* Quellen: Text und Zeichnen */
+.srcseg { min-width: 260px; }
+.textcard textarea { width: 100%; background: var(--bg2); color: var(--text); border: 1px solid var(--line);
+  border-radius: 10px; padding: 10px 12px; font: 16px/1.4 "SF Mono", ui-monospace, Menlo, monospace; resize: vertical; outline: none; }
+.textcard textarea:focus { border-color: var(--accent); }
+.iconlist { font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: 11px; }
+.iconlist button { background: none; border: 0; color: var(--muted); cursor: pointer; padding: 0 3px; font: inherit; }
+.iconlist button:hover { color: var(--accent); }
+.drawtools { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 10px; }
+.drawtools .seg { min-width: 160px; }
+#drawCanvas { width: 100%; display: block; cursor: crosshair; touch-action: none; }
+.framesbar { margin-top: 10px; }
+.frames { display: flex; gap: 6px; overflow-x: auto; padding: 4px 2px 8px; }
+.frames canvas { width: 88px; height: 22px; border: 1px solid var(--line); border-radius: 4px; cursor: pointer;
+  image-rendering: pixelated; flex: none; background: #050505; }
+.frames canvas.on { border-color: var(--accent); box-shadow: 0 0 8px var(--accent-soft); }
+.framebtns { display: flex; flex-wrap: wrap; gap: 6px; }

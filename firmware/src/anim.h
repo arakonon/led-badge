@@ -29,4 +29,30 @@ void anim_rewind(anim_t *a);
 // an. 0 = ok, -1 = Bitstrom kaputt
 int anim_next(anim_t *a, uint16_t *out);
 
+/* Encoder, gleiches Verfahren wie tools/anim_codec.py (je Frame das kuerzere
+ * aus XOR und Lauflaengen, gleiche Frames als Wiederholung). Gibt nur den
+ * Bitstrom aus, den Kopf schreibt der Aufrufer (anim_header()). */
+#define ANIM_SCAN_WORDS ((ANIM_W * ANIM_H + 31) / 32)
+
+typedef struct {
+	uint32_t prev[ANIM_SCAN_WORDS]; // letztes Frame in Schlangenlinie, Bit i = Pixel i
+	uint32_t repeat;        // so viele gleiche Frames warten noch
+	uint32_t nbits;         // bisher ausgegebene Bits
+	uint32_t frames;
+	uint8_t acc, nacc;      // angefangenes Byte
+	void (*out)(void *ctx, uint8_t byte); // NULL = nur zaehlen
+	void *ctx;
+} anim_enc_t;
+
+#define ANIM_HEADER_SIZE 16
+
+void anim_enc_init(anim_enc_t *e, void (*out)(void *ctx, uint8_t byte),
+			void *ctx);
+void anim_enc_frame(anim_enc_t *e, const uint16_t *frame);
+// Gibt die wartende Wiederholung und das letzte Byte aus
+void anim_enc_finish(anim_enc_t *e);
+// Bytes des Bitstroms, wenn jetzt anim_enc_finish() kaeme
+uint32_t anim_enc_size(const anim_enc_t *e);
+void anim_header(uint8_t *h, uint32_t frames, uint32_t frame_us);
+
 #endif /* __ANIM_H__ */

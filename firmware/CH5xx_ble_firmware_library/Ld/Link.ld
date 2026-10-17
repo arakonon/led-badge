@@ -173,6 +173,9 @@ SECTIONS
 
 	PROVIDE( _end = _ebss);
 	PROVIDE( end = . );
+
+	/* Ab 0x30000 liegt der Animationsspeicher (src/store.h) */
+	ASSERT(_data_lma + SIZEOF(.data) <= 0x30000, "Firmware ragt in den Animationsspeicher ab 0x30000")
 	
 	.stack ORIGIN(RAM)+LENGTH(RAM) :
 	{

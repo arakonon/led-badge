@@ -22,6 +22,8 @@ import random
 
 from PIL import Image
 
+import sys
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # badge.py
 from badge import SPEED_FPS, Badge, BleBadge, image
 
 W, H = 44, 11           # sichtbare Fläche

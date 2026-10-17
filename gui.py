@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """
-Badge Studio - Web-GUI zum Umwandeln von Videos/GIFs fürs 11x44 LED-Badge.
+Badge Studio - Web-GUI fürs 11x44 LED-Badge mit Open-Source-Firmware: Videos/GIFs, Text und
+selbst gemalte Animationen in den Animationsspeicher (per Bluetooth).
+Die Version für die Hersteller-Firmware liegt in legacy/gui.py.
 
 Start: Doppelklick auf "Badge Studio.command" oder ~/led-badge/studio
 Öffnet automatisch den Browser. Läuft schon eine Instanz, wird nur ein neuer Tab geöffnet.
@@ -21,10 +23,11 @@ import urllib.request
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from PIL import Image
+from badge import text as badge_text
 
-from badge import MAX_MESSAGES, SPEED_TICKS, TICK_S, Badge, BleBadge
-from pong import FRAME_W, FRAMES_PER_MSG, MAX_FRAMES, messages
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "tools"))
+import anim_codec  # noqa: E402
+import anim_upload  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATIC = os.path.join(HERE, "gui")
@@ -35,6 +38,7 @@ W, H = 44, 11
 WORK_W = 128            # Arbeitsbreite der dekodierten Frames
 MAX_WORK_FPS = 30.0
 IDLE_EXIT_S = 30        # ohne Heartbeat so lange warten, bis der Server sich beendet
+OS_MAX_FRAMES = 60000   # Open-Source-Firmware: Grenze ist der Speicher (256 KB), nicht die Bildzahl
 VIDEO_EXT = (".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi", ".gif", ".mpg", ".mpeg", ".wmv")
 STATIC_TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
                 ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png"}
@@ -111,6 +115,28 @@ def list_videos():
     return out
 
 
+# ---------------------------------------------------------------- Text (Badge-Schrift)
+
+def render_text(s):
+    """Text mit :icons: in der Schrift des Badges -> Liste von Spalten (Bit y = Zeile y)."""
+    if not s:
+        return []
+    buf, cols8 = badge_text(s)
+    out = []
+    for c in range(cols8):
+        chunk = buf[c * H:(c + 1) * H]
+        for bit in range(8):
+            out.append(sum(1 << y for y in range(H) if chunk[y] & (0x80 >> bit)))
+    while out and not out[-1]:
+        out.pop()  # Rest der letzten 8-px-Spalte
+    return out
+
+
+def icon_names():
+    from lednamebadge import SimpleTextAndIcons
+    return sorted(SimpleTextAndIcons.bitmap_named)
+
+
 # ---------------------------------------------------------------- Senden
 
 def set_send(**kw):
@@ -118,22 +144,24 @@ def set_send(**kw):
         state["send"].update(kw)
 
 
-def send_worker(frames, speed, brightness, transport):
-    def progress(sent, total):
-        set_send(sent=sent, total=total)
-
+def send_worker_os(raw, n, frame_us, pin=None):
+    """Open-Source-Firmware: Frames als ANIM v1 in den Animationsspeicher (neues Protokoll)."""
     try:
-        msgs = messages(frames)
-        opts = dict(speed=speed, mode="animation", brightness=brightness)
-        if transport == "ble":
-            set_send(message="Suche Badge per Bluetooth - jetzt den Bluetooth-Knopf am Badge drücken ...")
-            BleBadge(timeout=60).send(msgs, progress=progress, **opts)
-        else:
-            set_send(message="Übertrage per USB ...")
-            with Badge() as b:
-                b.send(msgs, progress=progress, **opts)
-        set_send(state="done", message="Fertig - %d Frames in %d Nachrichten gesendet. Badge abstecken."
-                 % (len(frames), len(msgs)))
+        cols = []
+        for i in range(n):
+            f = raw[i * W * H:(i + 1) * W * H]
+            cols.append(tuple(sum(1 << y for y in range(H) if f[y * W + x]) for x in range(W)))
+        bundle = anim_upload.build_bundle([(anim_codec.encode(cols, frame_us), 1)])
+        if len(bundle) > anim_upload.CAPACITY:
+            raise ValueError("Zu groß: %.1f KB, Platz %.1f KB" % (len(bundle) / 1024, anim_upload.CAPACITY / 1024))
+        set_send(message="Suche Badge per Bluetooth – am Badge BT-PAIRING wählen …")
+
+        def progress(done, total, kbs):
+            set_send(sent=done, total=total, message="Übertrage %.1f / %.1f KB" % (done / 1024, total / 1024))
+
+        anim_upload.upload(bundle, pin=pin, timeout=60, log=lambda m: set_send(message=m), progress=progress)
+        set_send(state="done", message="Fertig – %d Bilder (%.1f KB) im Speicher. Am Badge ANIMATION wählen."
+                 % (n, len(bundle) / 1024))
     except Exception as e:  # noqa: BLE001 - Fehler sollen in der GUI landen
         set_send(state="error", message=str(e))
 
@@ -143,20 +171,17 @@ def start_send(body):
         if state["send"]["state"] == "sending":
             raise ValueError("Es läuft schon eine Übertragung")
     raw = base64.b64decode(body["frames"])
+    pin = str(body.get("pin") or "").strip() or None
+    if pin and (len(pin) != 4 or not pin.isdigit()):
+        raise ValueError("PIN muss 4 Ziffern haben (steht am Badge nach BT-PAIRING)")
     n = len(raw) // (W * H)
-    if n < 1 or n > MAX_FRAMES or len(raw) != n * W * H:
+    if n < 1 or n > OS_MAX_FRAMES or len(raw) != n * W * H:
         raise ValueError("Ungültige Frame-Daten (%d Bytes)" % len(raw))
-    frames = []
-    for i in range(n):
-        img = Image.new("L", (FRAME_W, H), 0)
-        img.paste(Image.frombytes("L", (W, H), bytes(255 if b else 0 for b in raw[i * W * H:(i + 1) * W * H])), (0, 0))
-        frames.append(img)
-    speed = int(body.get("speed", 8))
-    brightness = int(body.get("brightness", 100))
-    transport = body.get("transport", "usb")
-    set_send(state="sending", sent=0, total=0, message="Starte ...")
-    threading.Thread(target=send_worker, args=(frames, speed, brightness, transport), daemon=True).start()
-
+    frame_us = int(body["frame_us"])
+    if not 1000 <= frame_us <= 60_000_000:
+        raise ValueError("Ungültige Bilddauer")
+    set_send(state="sending", sent=0, total=0, message="Kodiere …")
+    threading.Thread(target=send_worker_os, args=(raw, n, frame_us, pin), daemon=True).start()
 
 # ---------------------------------------------------------------- HTTP
 
@@ -182,11 +207,12 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if url == "/api/config":
                 return self._json({
-                    "app": APP_ID, "W": W, "H": H, "tick_s": TICK_S,
-                    "speed_ticks": SPEED_TICKS, "max_frames": MAX_FRAMES,
-                    "frames_per_msg": FRAMES_PER_MSG, "max_messages": MAX_MESSAGES})
+                    "app": APP_ID, "W": W, "H": H,
+                    "os": {"max_frames": OS_MAX_FRAMES, "capacity": anim_upload.CAPACITY}})
             if url == "/api/videos":
                 return self._json(list_videos())
+            if url == "/api/icons":
+                return self._json(icon_names())
             if url == "/api/status":
                 with lock:
                     return self._json(dict(state["send"]))
@@ -230,6 +256,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"ok": True})
             if url == "/api/load":
                 return self._json(load_video(self._body()["path"]))
+            if url == "/api/text":
+                return self._json({"cols": render_text(str(self._body().get("text", ""))[:2000])})
             if url == "/api/send":
                 start_send(self._body())
                 return self._json({"ok": True})

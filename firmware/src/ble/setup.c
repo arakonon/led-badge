@@ -5,12 +5,11 @@
 #include "CH58xBLE_LIB.h"
 #include "CH58x_common.h"
 
-#ifdef FLASHTEST
-// BLE-Durchsatztest: ATT_MTU = BufMaxLen - 4 = 247, also 244 B je Write
+// Upload grosser Animationen (src/ble/profile/upload.c): ATT_MTU =
+// BufMaxLen - 4 = 247, also 244 B je Write. Im Test mit 15 ms ca. 23 KB/s
 #define BLE_BUFF_LEN        251
 #define BLE_BUFF_NUM        10
 #define BLE_MEMHEAP_SIZE    (1024 * 8)
-#endif
 
 #ifndef BLE_BUFF_LEN
 // MTU = 64 but clients should request new MTU, otherwise default will be 23

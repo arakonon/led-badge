@@ -15,6 +15,11 @@ CLI-Beispiele:
     badge.py --image bild.png           (11 px hoch, Breite beliebig)
     badge.py --ble "Funk!"              (vorher am Badge Bluetooth-Knopf drücken)
 
+Open-Source-Firmware (fossasia/badgemagic-firmware, ~/led-badge/firmware):
+    badge.py --ble "Hallo"              (alter Weg geht weiter: der Badge wandelt beim Empfang um)
+    badge.py --anim clip.anim film.mp4  (Animationsspeicher 256 KB, neues Protokoll, siehe tools/anim_upload.py)
+    Am Badge vorher BT-PAIRING wählen. USB geht mit dieser Firmware nicht (upstream #152).
+
 Python-API:
     from badge import Badge, BleBadge, text, image
     Badge().send([text("Hallo"), image(pil_img)], speed=5, mode=4)      # USB
@@ -47,6 +52,11 @@ MAX_ANIM_COLS = 255
 TICK_S = 0.08803
 SPEED_TICKS = {1: 18, 2: 12, 3: 9, 4: 7, 5: 5, 6: 3, 7: 2, 8: 1}
 SPEED_FPS = {sp: 1 / (TICK_S * n) for sp, n in SPEED_TICKS.items()}
+
+# Open-Source-Firmware: Takt der Effekte = 200 ms - 25 ms * (Tempo - 1), Modus Animation zeigt jedes
+# 44 px breite Bild 5 Takte lang (also 1000 ... 125 ms). Videos besser per --anim (beliebige Bildrate).
+OS_TICK_MS = {sp: 200 - 25 * (sp - 1) for sp in range(1, 9)}
+OS_ANIM_FRAME_MS = {sp: 5 * t for sp, t in OS_TICK_MS.items()}
 
 MODES = {
     "left": 0, "right": 1, "up": 2, "down": 3, "fixed": 4,
@@ -171,9 +181,10 @@ class Badge:
 class BleBadge:
     """Badge per Bluetooth LE. Am Badge muss vorher der Bluetooth-Empfang per Knopf aktiviert sein."""
 
-    def __init__(self, address=None, timeout=30):
+    def __init__(self, address=None, timeout=30, pin=None):
         self.address = address
         self.timeout = timeout
+        self.pin = pin  # Open-Source-Firmware mit SECURITY an: am Badge angezeigte PIN
 
     def send(self, messages, progress=None, **opts):
         """Parameter wie build(). progress(gesendet, gesamt) wird nach jedem Paket aufgerufen."""
@@ -189,8 +200,22 @@ class BleBadge:
         if not dev:
             raise RuntimeError("Kein Badge per Bluetooth gefunden - Bluetooth-Knopf am Badge gedrückt?")
         async with BleakClient(dev) as client:
+            if self.pin:
+                pin = str(self.pin).strip()
+                if len(pin) != 4 or not pin.isdigit():
+                    raise RuntimeError("PIN muss 4 Ziffern haben (steht am Badge nach BT-PAIRING)")
+                try:
+                    await client.write_gatt_char(BLE_CHAR, pin.encode().ljust(16, b"\0"), response=True)
+                except Exception:
+                    raise RuntimeError("PIN falsch – bitte die Zahl verwenden, die der Badge gerade anzeigt")
             for i in range(0, len(buf), 16):
-                await client.write_gatt_char(BLE_CHAR, buf[i:i + 16], response=True)
+                try:
+                    await client.write_gatt_char(BLE_CHAR, buf[i:i + 16], response=True)
+                except Exception as e:
+                    if i == 0 and not self.pin:
+                        raise RuntimeError("Badge lehnt ab – ist SECURITY an? Dann die PIN angeben, "
+                                           "die es nach BT-PAIRING zeigt (--pin)") from e
+                    raise
                 if progress:
                     progress(min(i + 16, len(buf)), len(buf))
         self.address = dev.address
@@ -211,6 +236,9 @@ def main():
     p.add_argument("-a", "--ants", default="0", help="1 = Lauflicht-Rahmen")
     p.add_argument("-B", "--brightness", type=int, default=100, help="25, 50, 75, 100")
     p.add_argument("--ble", action="store_true", help="per Bluetooth statt USB senden")
+    p.add_argument("--anim", nargs="+", metavar="DATEI",
+                   help="Open-Source-Firmware: .anim-Dateien/Videos in den Animationsspeicher (per Bluetooth)")
+    p.add_argument("--pin", help="Open-Source-Firmware mit SECURITY an: die PIN, die der Badge anzeigt")
     p.add_argument("--ble-timeout", type=int, default=30, help="Sekunden, die nach dem Badge gesucht wird")
     p.add_argument("-l", "--list-icons", action="store_true")
     a = p.parse_args()
@@ -218,17 +246,27 @@ def main():
     if a.list_icons:
         print(" ".join(":%s:" % k for k in SimpleTextAndIcons.bitmap_named))
         return
+    if a.anim:
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "tools"))
+        import anim_upload
+        args = sys.argv[:1] + a.anim + (["--pin", a.pin] if a.pin else []) + \
+            ["--ble-timeout", str(a.ble_timeout)]
+        sys.argv = args
+        return anim_upload.main()
     msgs = [text(m) for m in a.message] + [image_file(f) for f in a.image]
     if not msgs:
         p.error("mindestens eine Nachricht oder --image angeben")
     opts = dict(speed=_ints(a.speed), mode=_ints(a.mode), blink=_ints(a.blink),
                 ants=_ints(a.ants), brightness=a.brightness)
-    if a.ble:
-        print("Suche Badge per Bluetooth (max. %ds) ..." % a.ble_timeout)
-        BleBadge(timeout=a.ble_timeout).send(msgs, **opts)
-    else:
-        with Badge() as b:
-            b.send(msgs, **opts)
+    try:
+        if a.ble:
+            print("Suche Badge per Bluetooth (max. %ds) ..." % a.ble_timeout)
+            BleBadge(timeout=a.ble_timeout, pin=a.pin).send(msgs, **opts)
+        else:
+            with Badge() as b:
+                b.send(msgs, **opts)
+    except RuntimeError as e:
+        sys.exit("Fehler: %s" % e)
     print("OK: %d Nachricht(en) gesendet (%s)" % (len(msgs), "Bluetooth" if a.ble else "USB"))
 
 

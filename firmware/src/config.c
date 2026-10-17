@@ -52,6 +52,16 @@ int cfg_writeflash(uint16_t flash_offs, badge_cfg_t *cfg)
 		return -1;
 	}
 	cfg_update_crc(&badge_cfg);
+	// DataFlash muss vor dem Schreiben geloescht sein (Seiten zu 256 B),
+	// upstream schrieb direkt drueber. Die Config liegt am Ende (0x7ED7..),
+	// die Seiten ab 0x7E00 enthalten sonst nichts (alte Nachrichten sind
+	// durch den RAM beim Empfang auf wenige KB begrenzt)
+	uint16_t first = flash_offs & ~(EEPROM_PAGE_SIZE - 1);
+	uint16_t last = (flash_offs + CFG_SIZE + EEPROM_PAGE_SIZE - 1)
+			& ~(EEPROM_PAGE_SIZE - 1);
+	int r = EEPROM_ERASE(first, last - first);
+	if (r)
+		return r;
 	return EEPROM_WRITE(flash_offs, cfg, CFG_SIZE);
 }
 

@@ -6,6 +6,8 @@
 #include "legacyctrl.h"
 #include "CH58x_common.h"
 #include "usb/usb.h"
+#include "store.h"
+#include "CH58xBLE_LIB.h"
 
 static uint16_t auth_code = 0;
 static uint8_t  authorized = 0;
@@ -110,7 +112,18 @@ int legacy_ble_rx(uint8_t *val, uint16_t len)
 		}
 	}
 
-	memcpy(data + c * len, val, len);
+	if (!data) {
+		// Fuellpakete nach dem Ende (badge.py/Apps runden auf 64 B auf).
+		// Upstream schrieb sie ueber den NULL-Zeiger in den Speicher
+		c++;
+		return 0;
+	}
+	// Ab c = 2 ist der Puffer genau data_len gross, das letzte Paket ragt
+	// sonst darueber hinaus (upstream: Heap-Ueberlauf um bis zu 15 B)
+	uint16_t n_copy = len;
+	if (c >= 2 && (uint32_t)(c + 1) * len > data_len)
+		n_copy = data_len > c * len ? data_len - c * len : 0;
+	memcpy(data + c * len, val, n_copy);
 
 	if (c == 1) {
 		data_legacy_t *d = (data_legacy_t *)data;
@@ -128,16 +141,26 @@ int legacy_ble_rx(uint8_t *val, uint16_t len)
 		}
 	}
 
+	if (c >= 1)
+		legacy_rx_progress(min((uint32_t)(c + 1) * LEGACY_TRANSFER_WIDTH,
+					data_len), data_len);
+
 	if (c > 2 && ((c+1) * LEGACY_TRANSFER_WIDTH) >= data_len) {
 		char buf[32];
 		int blen = snprintf(buf, sizeof(buf), "BLE: transfer complete\n");
 		cdc_tx_poll((uint8_t *)buf, blen, 10);
+		uint32_t t0 = TMOS_GetSystemClock();
 		data_legacy_t *d = (data_legacy_t *)data;
-		RTC_InitTime(2000 + ((d->timestamp[0] - 208 + 256) % 256), d->timestamp[1], d->timestamp[2], d->timestamp[3], d->timestamp[4], d->timestamp[5]);
+		// Upstream stellte hier per RTC_InitTime() die RTC. Nach der RTC
+		// laufen aber TMOS und der BLE-Stack, die Verbindung riss dann ab
+		// (sobald noch Fuellpakete folgten). Deshalb nur die Uhr verschieben
+		clock_set_time(d->timestamp[3], d->timestamp[4], d->timestamp[5]);
 		data_flatSave(data, data_len);
 		free(data);
 		data = NULL;
-		handle_after_rx();
+		store_convert_legacy(); // ins neue Format, laeuft im Hintergrund
+		legacy_rx_finished();   // "BT OFF" erst, wenn das fertig ist
+		store_diag_rx_done = TMOS_GetSystemClock() - t0;
 	}
 
 	c++;
@@ -175,9 +198,15 @@ int legacy_usb_rx(uint8_t *buf, uint16_t len)
 	if ((rx_len > LEGACY_HEADER_SIZE) && rx_len >= data_len) {
 		data_flatSave(data, data_len);
 		free(data);
-		handle_after_rx();
+		store_convert_legacy();
+		legacy_rx_finished();
 	}
 	return 0;
+}
+
+int legacy_is_authorized(void)
+{
+	return authorized;
 }
 
 void legacy_bypass_auth()

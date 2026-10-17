@@ -5,20 +5,20 @@
 const $ = (id) => document.getElementById(id);
 const LED_COLORS = { red: '#ff3b30', green: '#30d158', blue: '#3a8bff', white: '#f2f2f2' };
 const DEFAULTS = { fit: 'crop', cropY: 0.5, cropX: 0.5, zoom: 1, threshold: 128, invert: false, dither: false,
-  mode: 'realtime', everyN: 10, speed: 'auto', color: 'red', brightness: 100, start: 0, end: null };
+  mode: 'realtime', everyN: 10, color: 'red', start: 0, end: null };
 
 let CFG = null;          // Grenzen + Tempo-Modell vom Server
 let V = null;            // geladenes Video {id, w, h, fps, count, duration, data}
 let R = null;            // Ergebnis {indices, speed, n, frames, hist, warn, ...}
-const S = { ...DEFAULTS };
+const S = { ...DEFAULTS, src: 'video' };   // src: video | text | draw
+const T = { text: 'Hallo :heart:', eff: 'left', speed: 15, page: 2, invert: false };
+const D = { frames: [new Uint8Array(44 * 11)], cur: 0, dur: 200, tool: 'pen', onion: true, keep: true };
 let pos = 0, playing = true, acc = 0, lastT = 0;
 let hoverIdx = null, dirty = true;
 
 // ------------------------------------------------------------------ Hilfen
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const de = (x, d = 1) => x.toFixed(d).replace('.', ',');
-const badgeFps = (sp) => 1 / (CFG.tick_s * CFG.speed_ticks[sp]);
-const frameDur = (sp) => CFG.tick_s * CFG.speed_ticks[sp];
 function fmtTime(s) {
   const m = Math.floor(s / 60);
   return m + ':' + de(s - m * 60, 1).padStart(4, '0');
@@ -117,60 +117,106 @@ function binarize(gray, rect, bits, base, thr = S.threshold) {
 }
 
 // ------------------------------------------------------------------ Bildauswahl (wie video.py)
+// Jede Bilddauer geht, Grenze ist der Speicher (256 KB)
 function selection() {
-  const fps = V.fps, MAX = CFG.max_frames;
+  const fps = V.fps, MAX = CFG.os.max_frames;
   const s0 = clamp(Math.round(S.start * fps), 0, V.count - 1);
   const s1 = clamp(Math.round((S.end ?? V.duration) * fps), s0 + 1, V.count);
-  const srcFrames = s1 - s0;
-  const speeds = S.speed === 'auto' ? [8, 7, 6, 5, 4, 3, 2, 1] : [+S.speed];
-  let sp = speeds[0], n = 1, step = null, warn = '';
-
-  if (S.mode === 'realtime') {
-    let found = false;
-    for (const s of speeds) {
-      const k = Math.max(1, Math.round(fps / badgeFps(s)));
-      if (srcFrames / k <= MAX) { sp = s; n = k; found = true; break; }
-    }
-    if (!found) {
-      sp = speeds[speeds.length - 1]; n = Math.max(1, Math.round(fps / badgeFps(sp)));
-      warn = 'Bereich zu lang für Echtzeit' + (S.speed === 'auto' ? '' : ' bei Tempo ' + sp) +
-        ' – es passen nur ' + de(MAX * n / fps) + ' s, der Rest wird abgeschnitten.';
-    }
-  } else if (S.mode === 'all') {
-    n = Math.max(1, Math.ceil(srcFrames / MAX));
-  } else if (S.mode === 'every') {
-    n = S.everyN;
-    if (S.speed === 'auto') {
-      // Tempo, das der Originalgeschwindigkeit (fps / N) am nächsten kommt
-      const target = fps / n;
-      sp = speeds.reduce((best, s) =>
-        Math.abs(Math.log(badgeFps(s) / target)) < Math.abs(Math.log(badgeFps(best) / target)) ? s : best);
-    }
-  } else {
-    step = fps / badgeFps(sp);   // flüssig: Abtastung im Badge-Takt
-  }
-
+  const n = S.mode === 'realtime' ? 1 : S.everyN;
   const indices = [];
-  if (step) {
-    for (let k = 0; k < MAX; k++) {
-      const i = s0 + Math.floor(k * step + 1e-9);
-      if (i >= s1) break;
-      indices.push(i);
+  for (let i = s0; i < s1 && indices.length < MAX; i += n) indices.push(i);
+  const usedEnd = indices.length ? Math.min(indices[indices.length - 1] + n, s1) : s1;
+  const frameDur = (S.mode === 'timelapse' ? 1 : n) / fps;
+  return { indices, n, frameDur, warn: '', s0, s1, usedEnd };
+}
+
+// Größe im Format ANIM v1 (gleiches Verfahren wie tools/anim_codec.py), in Bytes mit Kopf
+const SNAKE = (() => {
+  const o = [];
+  for (let x = 0; x < 44; x++) for (let yy = 0; yy < 11; yy++) o.push((x % 2 ? 10 - yy : yy) * 44 + x);
+  return o;
+})();
+const bitlen = (v) => 32 - Math.clz32(v);
+const egLen = (v, k) => 2 * bitlen((v >> k) + 1) - 1 + k;
+function animSize(frames, count) {
+  const NP = SNAKE.length, px = CFG.W * CFG.H;
+  let prev = new Uint8Array(NP), cur = new Uint8Array(NP), bits = 0, rep = 0;
+  for (let k = 0; k < count; k++) {
+    const base = k * px;
+    let same = true;
+    for (let i = 0; i < NP; i++) { cur[i] = frames[base + SNAKE[i]]; if (cur[i] !== prev[i]) same = false; }
+    if (same) { rep++; continue; }
+    if (rep) { bits += 2 + egLen(rep - 1, 2); rep = 0; }
+    let xor = 2, rle = 2, n = 0, last = -1, run = 0, val = 0;
+    for (let i = 0; i < NP; i++) {
+      if (cur[i] !== prev[i]) { xor += egLen(i - last - 1, 3); last = i; n++; }
+      if (cur[i] !== val) { rle += egLen(run, 2); run = 0; val ^= 1; }
+      run++;
     }
-  } else {
-    for (let i = s0; i < s1 && indices.length < MAX; i += n) indices.push(i);
+    xor += egLen(n, 4); rle += egLen(run, 2);
+    bits += Math.min(xor, rle);
+    [prev, cur] = [cur, prev];
   }
-  const usedEnd = indices.length ? indices[indices.length - 1] + (step || n) : s1;
-  if (!warn && usedEnd < s1 - 0.5)
-    warn = 'Es passen nur ' + de((usedEnd - s0) / fps) + ' s von ' + de(srcFrames / fps) +
-      ' s – der Bereich wird ab ' + fmtTime(usedEnd / fps) + ' abgeschnitten.' +
-      (S.mode === 'smooth' || S.mode === 'every' ? ' Für alles: Modus „Alles“ oder „Echtzeit“.' : '');
-  return { indices, speed: sp, n, step, warn, s0, s1, usedEnd: Math.min(usedEnd, s1) };
+  if (rep) bits += 2 + egLen(rep - 1, 2);
+  return 16 + Math.ceil(bits / 8);
 }
 
 // ------------------------------------------------------------------ Berechnen
+// ------------------------------------------------------------------ Text und Zeichnen -> Bilder
+function finishOwn(frames, n, frameDur) {
+  R = { count: n, frames, frameDur, warn: '', bytes: animSize(frames, n) + 20, n: 1 };
+  if (R.bytes > CFG.os.capacity)
+    R.warn = 'Zu groß: ' + de(R.bytes / 1024) + ' KB, das Badge hat ' + de(CFG.os.capacity / 1024) + ' KB.';
+  if (pos >= n) pos = 0;
+  dirty = true;
+  renderStatic();
+}
+
+let textCols = [], textFor = null, textReq = 0;
+async function fetchText() {
+  const t = T.text, id = ++textReq;
+  const r = await api('/api/text', { text: t });
+  if (id !== textReq) return;
+  textCols = r.cols; textFor = t;
+  scheduleCompute();
+}
+function computeText() {
+  if (textFor !== T.text) {
+    fetchText().catch((e) => showMsg('Text: ' + e.message, 'err'));
+    if (textFor === null) return;
+  }
+  const C = textCols, w = C.length, W = CFG.W, H = CFG.H, px = W * H;
+  let x0s, dur;
+  if (T.eff === 'fixed') {
+    // passt: mittig; länger: Seite für Seite
+    x0s = w <= W ? [Math.floor((W - w) / 2)] : Array.from({ length: Math.ceil(w / W) }, (_, p) => -p * W);
+    dur = T.page;
+  } else {
+    const n = w + W;
+    x0s = Array.from({ length: n }, (_, k) => (T.eff === 'left' ? W - k : k - w));
+    dur = 1 / T.speed;
+  }
+  const n = x0s.length, frames = new Uint8Array(n * px);
+  for (let k = 0; k < n; k++) {
+    const x0 = x0s[k], base = k * px;
+    for (let x = 0; x < W; x++) {
+      const c = x - x0, col = c >= 0 && c < w ? C[c] : 0;
+      for (let y = 0; y < H; y++) frames[base + y * W + x] = ((col >> y) & 1) ^ (T.invert ? 1 : 0);
+    }
+  }
+  finishOwn(frames, n, dur);
+}
+function computeDraw() {
+  const px = CFG.W * CFG.H, n = D.frames.length, frames = new Uint8Array(n * px);
+  D.frames.forEach((f, k) => frames.set(f, k * px));
+  finishOwn(frames, n, D.dur / 1000);
+}
+
 function compute() {
-  if (!V || !CFG) return;
+  if (!CFG) return;
+  if (S.src === 'text') return computeText();
+  if (S.src === 'draw') return computeDraw();
+  if (!V) return;
   const sel = selection(), rect = srcRect();
   const wx = axisWeights(rect.x, rect.w, rect.dw, V.w), wy = axisWeights(rect.y, rect.h, CFG.H, V.h);
   const n = sel.indices.length, px = CFG.W * CFG.H;
@@ -181,6 +227,10 @@ function compute() {
     binarize(gray, rect, frames, k * px);
   }
   R = { ...sel, count: n, frames, hist, rect, wx, wy };
+  R.bytes = animSize(frames, n) + 20;   // + Inhaltsverzeichnis
+  if (R.bytes > CFG.os.capacity)
+    R.warn = 'Zu groß: ' + de(R.bytes / 1024) + ' KB, das Badge hat ' + de(CFG.os.capacity / 1024) +
+      ' KB. Bereich kürzen oder „Jedes N-te“/„Zeitraffer“ mit größerem N.';
   if (pos >= n) pos = 0;
   persist();
   dirty = true;
@@ -333,9 +383,7 @@ function makeSprites() {
     const c = document.createElement('canvas'); c.width = c.height = pitch;
     const g = c.getContext('2d'), r = pitch * 0.36, m = pitch / 2;
     if (on) {
-      const a = { 25: 0.5, 50: 0.7, 75: 0.85, 100: 1 }[S.brightness] || 1;
       const col = LED_COLORS[S.color];
-      g.globalAlpha = a;
       const glow = g.createRadialGradient(m, m, 0, m, m, pitch * 0.62);
       glow.addColorStop(0, col + 'aa'); glow.addColorStop(1, col + '00');
       g.fillStyle = glow; g.fillRect(0, 0, pitch, pitch);
@@ -433,36 +481,52 @@ tl.addEventListener('pointerup', () => { tlDrag = null; });
 tl.addEventListener('pointerleave', () => { if (!tlDrag) { hoverIdx = null; dirty = true; } });
 
 // ------------------------------------------------------------------ Infos
-function renderStatic() {
-  if (!R) return;
-  const sp = R.speed, n = R.count, dur = n * frameDur(sp), src = (R.usedEnd - R.s0) / V.fps;
-  const factor = src / dur;
+function memOs() {
+  const cap = CFG.os.capacity, pct = 100 * R.bytes / cap;
+  $('memLabel').textContent = de(R.bytes / 1024) + ' / ' + de(cap / 1024, 0) + ' KB · ' + de(R.bytes / Math.max(1, R.count)) + ' B/Bild';
+  $('membar').style.gridTemplateColumns = '1fr';
+  $('membar').innerHTML = '<div><i style="width:' + clamp(pct, 0, 100) + '%' + (pct > 100 ? ';background:#ff453a' : '') + '"></i></div>';
+}
+function renderStaticOwn() {
+  const n = R.count, dur = n * R.frameDur;
   const stats = [
-    ['Bilder', n + ' / ' + CFG.max_frames],
-    ['Tempo', sp + ' · ' + de(badgeFps(sp)) + ' B/s'],
+    ['Bilder', String(n)],
+    ['Bilddauer', R.frameDur >= 1 ? de(R.frameDur) + ' s' : de(R.frameDur * 1000, 0) + ' ms'],
+    ['Ein Durchlauf', n === 1 ? 'steht' : fmtTime(dur)],
+    ['Größe', de(R.bytes / 1024) + ' KB'],
+  ];
+  $('stats').innerHTML = stats.map(([k, v]) => '<div class="stat"><b>' + v + '</b><span>' + k + '</span></div>').join('');
+  memOs();
+}
+function renderStaticOs() {
+  const n = R.count, dur = n * R.frameDur, src = (R.usedEnd - R.s0) / V.fps, factor = src / dur;
+  const stats = [
+    ['Bilder', String(n)],
+    ['Bildrate', de(1 / R.frameDur) + ' B/s'],
     ['Auf dem Badge', fmtTime(dur)],
     ['Original-Bereich', fmtTime(src)],
-    [R.step ? 'Abtastung' : 'Jedes N-te', R.step ? 'alle ' + de(R.step) + ' Bilder' : (R.n ? 'jedes ' + R.n + '.' : '–')],
+    ['Jedes N-te', R.n === 1 ? 'alle' : 'jedes ' + R.n + '.'],
     ['Geschwindigkeit', Math.abs(factor - 1) < 0.03 ? 'Echtzeit' : (factor > 1 ? de(factor) + '× schneller' : de(1 / factor) + '× langsamer')],
   ];
   $('stats').innerHTML = stats.map(([k, v]) => '<div class="stat"><b>' + v + '</b><span>' + k + '</span></div>').join('');
-  const msgs = Math.ceil(n / CFG.frames_per_msg);
-  $('memLabel').textContent = n + ' Bilder · ' + msgs + '/' + CFG.max_messages + ' Nachrichten · ' +
-    de((64 + n * 66) / 1024) + ' KB';
-  $('membar').innerHTML = Array.from({ length: CFG.max_messages }, (_, i) =>
-    '<div><i style="width:' + (100 * clamp(n - i * CFG.frames_per_msg, 0, CFG.frames_per_msg) / CFG.frames_per_msg) + '%"></i></div>').join('');
+  memOs();
+  if (S.mode !== 'realtime')
+    $('everyHint').textContent = S.mode === 'every'
+      ? 'Jedes ' + R.n + '. Bild, je ' + de(R.frameDur * 1000, 0) + ' ms lang: so lange wie das Original, aber ruckeliger.'
+      : 'Jedes ' + R.n + '. Bild im Originaltakt: ' + R.n + '× schneller als das Original.';
+}
+
+function renderStatic() {
+  if (!R) return;
   $('warn').textContent = R.warn; $('warn').classList.toggle('hidden', !R.warn);
-  if (S.mode === 'every') {
-    const target = V.fps / R.n, have = badgeFps(sp), f = target / have;
-    let txt = 'Original: ' + de(V.fps) + ' B/s ÷ ' + R.n + ' = ' + de(target) + ' B/s nötig für Echtzeit. ';
-    txt += 'Tempo ' + sp + ' zeigt ' + de(have) + ' B/s → ' +
-      (Math.abs(f - 1) < 0.03 ? 'praktisch Echtzeit.' : f > 1 ? de(f, 2) + '× langsamer als das Original.' : de(1 / f, 2) + '× schneller als das Original.');
-    if (target > badgeFps(8) * 1.03) txt += ' Schneller als ' + de(badgeFps(8)) + ' B/s kann das Badge nicht – größeres N wählen.';
-    if (S.speed !== 'auto') txt += ' (Tempo „Automatisch“ wählt das passendste.)';
-    $('everyHint').textContent = txt;
+  $('frameSlider').max = Math.max(0, R.count - 1);
+  if (S.src !== 'video') {
+    renderStaticOwn();
+    dirty = true;
+    return;
   }
-  $('frameSlider').max = Math.max(0, n - 1);
   $('srcInfo').textContent = V.name + ' · ' + V.src_w + '×' + V.src_h + ' · ' + de(V.fps) + ' fps · ' + fmtTime(V.duration);
+  renderStaticOs();
   drawHist();
   dirty = true;
 }
@@ -519,12 +583,13 @@ function loop(t) {
   const dt = lastT ? (t - lastT) / 1000 : 0; lastT = t;
   if (R && R.count && playing) {
     acc += dt;
-    const fd = frameDur(R.speed);
+    const fd = R.frameDur;
     while (acc >= fd) { acc -= fd; pos = (pos + 1) % R.count; dirty = true; }
   }
   if (dirty && R) {
     dirty = false;
-    drawLeds(); drawSource(); drawTimeline(); drawThrStrip();
+    drawLeds();
+    if (S.src === 'video' && V) { drawSource(); drawTimeline(); drawThrStrip(); }
     $('frameSlider').value = pos;
     $('frameLabel').textContent = (R.count ? pos + 1 : 0) + ' / ' + R.count;
   }
@@ -533,9 +598,19 @@ function loop(t) {
 
 // ------------------------------------------------------------------ Bedienelemente
 function syncControls() {
-  for (const seg of ['fitSeg', 'modeSeg', 'brightSeg'])
+  if (!['realtime', 'every', 'timelapse'].includes(S.mode)) S.mode = 'realtime';
+  document.querySelectorAll('[data-src]').forEach((el) => el.classList.toggle('hidden', el.dataset.src !== S.src));
+  document.querySelectorAll('[data-eff]').forEach((el) => el.classList.toggle('hidden', !el.dataset.eff.split(' ').includes(T.eff)));
+  for (const [seg, val] of [['srcSeg', S.src], ['effSeg', T.eff], ['toolSeg', D.tool]])
+    $(seg).querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === val));
+  $('tSpeed').value = T.speed; $('tSpeedOut').textContent = T.speed + ' px/s';
+  $('tPage').value = T.page; $('tPageOut').textContent = de(T.page) + ' s';
+  $('dDur').value = D.dur; $('dDurOut').textContent = D.dur + ' ms';
+  $('tInvert').checked = T.invert; $('onion').checked = D.onion; $('keepIn').checked = D.keep;
+  if (document.activeElement !== $('textIn')) $('textIn').value = T.text;
+  for (const seg of ['fitSeg', 'modeSeg'])
     $(seg).querySelectorAll('button').forEach((b) => {
-      const key = { fitSeg: 'fit', modeSeg: 'mode', brightSeg: 'brightness' }[seg];
+      const key = { fitSeg: 'fit', modeSeg: 'mode' }[seg];
       b.classList.toggle('on', String(S[key]) === b.dataset.v);
     });
   $('colorSw').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === S.color));
@@ -545,9 +620,8 @@ function syncControls() {
     $(id + 'Out').textContent = fmt(S[id]);
   }
   $('invert').checked = S.invert; $('dither').checked = S.dither;
-  $('speedSel').value = String(S.speed);
   document.querySelectorAll('[data-show]').forEach((el) => el.classList.toggle('hidden', el.dataset.show !== S.fit));
-  document.querySelectorAll('[data-mode]').forEach((el) => el.classList.toggle('hidden', el.dataset.mode !== S.mode));
+  document.querySelectorAll('[data-mode]').forEach((el) => el.classList.toggle('hidden', !el.dataset.mode.split(' ').includes(S.mode)));
   $('stageHint').classList.toggle('hidden', S.fit !== 'crop');
   layoutStage();
   if (V) {
@@ -561,7 +635,6 @@ function bindSeg(id, key, cast = (v) => v) {
   $(id).addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
     S[key] = cast(b.dataset.v); syncControls();
-    if (key === 'brightness') makeSprites();
     scheduleCompute();
   });
 }
@@ -570,25 +643,22 @@ function bindRange(id, cast = parseFloat) {
 }
 function persist() {
   if (!V) return;
-  const { color, ...rest } = S;
+  const { color, src, ...rest } = S;
   store.set('video:' + V.path, rest);
   store.set('color', color);
   store.set('last', V.path);
 }
 
 function initControls() {
-  bindSeg('fitSeg', 'fit'); bindSeg('modeSeg', 'mode'); bindSeg('brightSeg', 'brightness', Number);
+  bindSeg('fitSeg', 'fit'); bindSeg('modeSeg', 'mode');
   ['cropY', 'cropX', 'zoom'].forEach((id) => bindRange(id));
   bindRange('threshold', (v) => parseInt(v, 10)); bindRange('everyN', (v) => parseInt(v, 10));
   $('invert').addEventListener('change', () => { S.invert = $('invert').checked; scheduleCompute(); });
   $('dither').addEventListener('change', () => { S.dither = $('dither').checked; scheduleCompute(); });
-  const sel = $('speedSel');
-  sel.innerHTML = '<option value="auto">Automatisch</option>' + [8, 7, 6, 5, 4, 3, 2, 1].map((s) =>
-    '<option value="' + s + '">' + s + ' · ' + de(badgeFps(s)) + ' Bilder/s</option>').join('');
-  sel.addEventListener('change', () => { S.speed = sel.value === 'auto' ? 'auto' : +sel.value; scheduleCompute(); });
   $('colorSw').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
-    S.color = b.dataset.v; syncControls(); makeSprites(); persist(); drawHist(); dirty = true; drawLogo();
+    S.color = b.dataset.v; syncControls(); makeSprites(); persist(); store.set('color', S.color); drawHist(); dirty = true; drawLogo();
+    drawEditor(); renderFrames();
   });
   for (const [id, key] of [['startIn', 'start'], ['endIn', 'end']]) {
     $(id).addEventListener('change', () => {
@@ -606,13 +676,12 @@ function initControls() {
   $('nextBtn').addEventListener('click', () => step(1));
   $('frameSlider').addEventListener('input', () => { pos = +$('frameSlider').value; setPlaying(false); dirty = true; });
   document.addEventListener('keydown', (e) => {
-    if (e.target.matches('input[type=text], select')) return;
+    if (e.target.matches('input[type=text], select, textarea')) return;
     if (e.code === 'Space') { e.preventDefault(); setPlaying(!playing); }
     if (e.code === 'ArrowLeft') step(-1);
     if (e.code === 'ArrowRight') step(1);
   });
-  $('sendUsb').addEventListener('click', () => send('usb'));
-  $('sendBle').addEventListener('click', () => send('ble'));
+  $('sendBle').addEventListener('click', send);
   $('loadBtn').addEventListener('click', () => {
     const p = $('pathInput').value.trim() || $('videoSelect').value;
     if (p) loadVideo(p);
@@ -623,6 +692,157 @@ function initControls() {
 }
 function step(d) { if (!R || !R.count) return; setPlaying(false); pos = (pos + d + R.count) % R.count; dirty = true; }
 
+// ------------------------------------------------------------------ Text und Zeichnen: Bedienung
+function saveOwn() {
+  store.set('src', S.src);
+  store.set('text', T);
+  store.set('draw', { frames: D.frames.map((f) => f.join('')), cur: D.cur, dur: D.dur, tool: D.tool, onion: D.onion, keep: D.keep });
+}
+function loadOwn() {
+  S.src = store.get('src') || S.src;
+  Object.assign(T, store.get('text') || {});
+  const d = store.get('draw');
+  if (d && Array.isArray(d.frames) && d.frames.length) {
+    D.frames = d.frames.map((str) => Uint8Array.from(String(str).padEnd(484, '0').slice(0, 484), (c) => (c === '1' ? 1 : 0)));
+    Object.assign(D, { cur: clamp(d.cur | 0, 0, D.frames.length - 1), dur: d.dur || D.dur, tool: d.tool || D.tool, onion: d.onion !== false, keep: d.keep !== false });
+  }
+}
+function ownChanged() { saveOwn(); scheduleCompute(); drawEditor(); renderFrames(); }
+
+const drawCanvas = $('drawCanvas'), drawCtx = drawCanvas.getContext('2d');
+function drawEditor() {
+  if (S.src !== 'draw' || !CFG) return;
+  const W = CFG.W, H = CFG.H, dpr = window.devicePixelRatio || 1;
+  const pitch = Math.max(8, Math.floor(drawCanvas.clientWidth * dpr / W));
+  if (drawCanvas.width !== pitch * W) { drawCanvas.width = pitch * W; drawCanvas.height = pitch * H; }
+  const f = D.frames[D.cur], n = D.frames.length;
+  const prev = D.onion && n > 1 ? D.frames[(D.cur + n - 1) % n] : null;
+  const on = LED_COLORS[S.color];
+  drawCtx.fillStyle = '#050505'; drawCtx.fillRect(0, 0, drawCanvas.width, drawCanvas.height);
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      const i = y * W + x;
+      drawCtx.fillStyle = f[i] ? on : prev && prev[i] ? on + '44' : '#1c1f24';
+      drawCtx.beginPath(); drawCtx.arc((x + 0.5) * pitch, (y + 0.5) * pitch, pitch * 0.4, 0, Math.PI * 2); drawCtx.fill();
+    }
+}
+function renderFrames() {
+  if (!CFG) return;
+  const strip = $('framesStrip'), W = CFG.W, H = CFG.H;
+  if (strip.children.length !== D.frames.length)
+    strip.innerHTML = D.frames.map((_, k) => '<canvas width="' + W + '" height="' + H + '" data-k="' + k + '" title="Bild ' + (k + 1) + '"></canvas>').join('');
+  [...strip.children].forEach((c, k) => {
+    const g = c.getContext('2d'), img = g.createImageData(W, H), f = D.frames[k];
+    const rgb = LED_COLORS[S.color].match(/\w\w/g).map((h) => parseInt(h, 16));
+    for (let i = 0; i < W * H; i++) {
+      const v = f[i] ? rgb : [28, 31, 36];
+      img.data.set([v[0], v[1], v[2], 255], i * 4);
+    }
+    g.putImageData(img, 0, 0);
+    c.classList.toggle('on', k === D.cur);
+  });
+  $('framesStrip').children[D.cur]?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+function shiftFrame(f, dx, dy) {
+  const W = CFG.W, H = CFG.H, out = new Uint8Array(W * H);
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      const sx = x - dx, sy = y - dy;
+      if (sx >= 0 && sx < W && sy >= 0 && sy < H) out[y * W + x] = f[sy * W + sx];
+    }
+  return out;
+}
+function drawAction(act) {
+  const f = D.frames[D.cur], n = D.frames.length;
+  switch (act) {
+    case 'clear': f.fill(0); break;
+    case 'invert': f.forEach((v, i) => { f[i] = v ^ 1; }); break;
+    case 'left': D.frames[D.cur] = shiftFrame(f, -1, 0); break;
+    case 'right': D.frames[D.cur] = shiftFrame(f, 1, 0); break;
+    case 'up': D.frames[D.cur] = shiftFrame(f, 0, -1); break;
+    case 'down': D.frames[D.cur] = shiftFrame(f, 0, 1); break;
+    case 'add': D.frames.splice(D.cur + 1, 0, D.keep ? Uint8Array.from(f) : new Uint8Array(f.length)); D.cur++; break;
+    case 'dup': D.frames.splice(D.cur + 1, 0, Uint8Array.from(f)); D.cur++; break;
+    case 'del':
+      if (n === 1) f.fill(0);
+      else { D.frames.splice(D.cur, 1); D.cur = Math.min(D.cur, D.frames.length - 1); }
+      break;
+    case 'prev': if (D.cur > 0) { [D.frames[D.cur - 1], D.frames[D.cur]] = [D.frames[D.cur], D.frames[D.cur - 1]]; D.cur--; } break;
+    case 'next': if (D.cur < n - 1) { [D.frames[D.cur + 1], D.frames[D.cur]] = [D.frames[D.cur], D.frames[D.cur + 1]]; D.cur++; } break;
+    default: return;
+  }
+  pos = D.cur;
+  ownChanged();
+}
+let paintVal = null, paintLast = null;
+function paintAt(e) {
+  const r = drawCanvas.getBoundingClientRect();
+  const x = Math.floor((e.clientX - r.left) / r.width * CFG.W), y = Math.floor((e.clientY - r.top) / r.height * CFG.H);
+  // Linie vom letzten Punkt, sonst fehlen bei schnellem Ziehen Pixel
+  const [x0, y0] = paintLast || [x, y], steps = Math.max(Math.abs(x - x0), Math.abs(y - y0), 1);
+  const f = D.frames[D.cur];
+  let changed = false;
+  for (let k = 0; k <= steps; k++) {
+    const px = Math.round(x0 + (x - x0) * k / steps), py = Math.round(y0 + (y - y0) * k / steps);
+    if (px < 0 || py < 0 || px >= CFG.W || py >= CFG.H) continue;
+    const i = py * CFG.W + px;
+    if (f[i] !== paintVal) { f[i] = paintVal; changed = true; }
+  }
+  paintLast = [x, y];
+  if (changed) { drawEditor(); scheduleCompute(); }
+}
+function initOwn() {
+  $('srcSeg').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b || b.dataset.v === S.src) return;
+    S.src = b.dataset.v; R = null; pos = 0; saveOwn(); syncControls();
+    if (S.src === 'video') {
+      const last = store.get('last');
+      if (V) compute(); else if (last) loadVideo(last); else $('empty').classList.remove('hidden');
+    } else {
+      compute(); drawEditor(); renderFrames();
+    }
+  });
+  $('effSeg').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    T.eff = b.dataset.v; syncControls(); ownChanged();
+  });
+  $('toolSeg').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    D.tool = b.dataset.v; syncControls(); saveOwn();
+  });
+  for (const [id, obj, key, cast] of [['tSpeed', T, 'speed', parseInt], ['tPage', T, 'page', parseFloat], ['dDur', D, 'dur', parseInt]])
+    $(id).addEventListener('input', () => { obj[key] = cast($(id).value, 10); syncControls(); ownChanged(); });
+  $('tInvert').addEventListener('change', () => { T.invert = $('tInvert').checked; ownChanged(); });
+  $('onion').addEventListener('change', () => { D.onion = $('onion').checked; ownChanged(); });
+  $('keepIn').addEventListener('change', () => { D.keep = $('keepIn').checked; saveOwn(); });
+  $('textIn').addEventListener('input', () => { T.text = $('textIn').value; ownChanged(); });
+  $('iconList').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-icon]'); if (!b) return;
+    const ta = $('textIn'), ins = ':' + b.dataset.icon + ':', p = ta.selectionStart ?? ta.value.length;
+    ta.value = ta.value.slice(0, p) + ins + ta.value.slice(ta.selectionEnd ?? p);
+    ta.focus(); ta.selectionStart = ta.selectionEnd = p + ins.length;
+    T.text = ta.value; ownChanged();
+  });
+  document.querySelector('.drawcard').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-act]'); if (b) drawAction(b.dataset.act);
+  });
+  $('framesStrip').addEventListener('click', (e) => {
+    const c = e.target.closest('canvas'); if (!c) return;
+    D.cur = +c.dataset.k; pos = D.cur; saveOwn(); drawEditor(); renderFrames(); dirty = true;
+  });
+  drawCanvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  drawCanvas.addEventListener('pointerdown', (e) => {
+    const erase = (e.button === 2 || e.altKey) !== (D.tool === 'erase');
+    paintVal = erase ? 0 : 1;
+    paintLast = null;
+    drawCanvas.setPointerCapture(e.pointerId);
+    paintAt(e);
+  });
+  drawCanvas.addEventListener('pointermove', (e) => { if (paintVal !== null) paintAt(e); });
+  drawCanvas.addEventListener('pointerup', () => { if (paintVal !== null) { paintVal = null; ownChanged(); } });
+  window.addEventListener('resize', drawEditor);
+}
+
 // ------------------------------------------------------------------ Laden
 async function loadVideo(path) {
   $('loading').classList.remove('hidden'); $('empty').classList.add('hidden');
@@ -630,7 +850,9 @@ async function loadVideo(path) {
     const meta = await api('/api/load', { path });
     const buf = await (await fetch('/api/frames/' + meta.id)).arrayBuffer();
     V = { ...meta, data: new Uint8Array(buf) };
-    Object.assign(S, DEFAULTS, store.get('video:' + V.path) || {}, { color: store.get('color') || S.color });
+    Object.assign(S, DEFAULTS, store.get('video:' + V.path) || {},
+      { color: store.get('color') || S.color, src: 'video' });
+    saveOwn();
     if (S.end == null || S.end > V.duration) S.end = V.duration;
     if (S.start >= S.end) S.start = 0;
     if (![...$('videoSelect').options].some((o) => o.value === V.path)) {
@@ -656,18 +878,17 @@ async function loadList() {
 
 // ------------------------------------------------------------------ Senden
 function showMsg(text, cls = '') { const m = $('sendMsg'); m.textContent = text; m.className = 'sendmsg ' + cls; }
-async function send(transport) {
+async function send() {
   if (!R || !R.count) return;
+  if (R.bytes > CFG.os.capacity) { showMsg(R.warn, 'err'); return; }
   let bin = '';
   const chunk = 0x8000;
   for (let i = 0; i < R.frames.length; i += chunk) bin += String.fromCharCode.apply(null, R.frames.subarray(i, i + chunk));
-  $('sendUsb').disabled = $('sendBle').disabled = true;
+  $('sendBle').disabled = true;
   $('progressWrap').classList.remove('hidden'); $('progressBar').style.width = '0%';
-  const eta = transport === 'usb' ? Math.ceil((64 + R.count * 66) / 64 * 0.1) : null;
-  showMsg(transport === 'ble' ? 'Bluetooth: jetzt den Bluetooth-Knopf am Badge drücken …'
-    : 'Übertrage per USB … (ca. ' + eta + ' s)');
+  showMsg('Bluetooth: am Badge BT-PAIRING wählen …');
   try {
-    await api('/api/send', { frames: btoa(bin), speed: R.speed, brightness: S.brightness, transport });
+    await api('/api/send', { frames: btoa(bin), frame_us: Math.round(R.frameDur * 1e6), pin: $('pinIn').value.trim() });
     for (;;) {
       await new Promise((r) => setTimeout(r, 300));
       const st = await api('/api/status');
@@ -679,7 +900,7 @@ async function send(transport) {
   } catch (err) {
     showMsg(err.message, 'err');
   } finally {
-    $('sendUsb').disabled = $('sendBle').disabled = false;
+    $('sendBle').disabled = false;
     setTimeout(() => $('progressWrap').classList.add('hidden'), 1500);
   }
 }
@@ -701,12 +922,17 @@ function drawLogo() {
 async function main() {
   CFG = await api('/api/config');
   S.color = store.get('color') || S.color;
-  initControls(); initThrStrip(); syncControls(); drawLogo();
+  loadOwn();
+  initControls(); initThrStrip(); initOwn(); syncControls(); drawLogo(); makeSprites();
+  api('/api/icons').then((names) => {
+    $('iconList').innerHTML = names.map((n) => '<button data-icon="' + n + '">:' + n + ':</button>').join(' ');
+  }).catch(() => {});
   setInterval(() => fetch('/api/ping', { method: 'POST' }).catch(() => {}), 5000);
   fetch('/api/ping', { method: 'POST' }).catch(() => {});
   const list = await loadList();
   const last = store.get('last');
-  if (last && list.some((v) => v.path === last)) loadVideo(last);
+  if (S.src === 'video' && last && list.some((v) => v.path === last)) loadVideo(last);
+  else if (S.src !== 'video') { $('empty').classList.add('hidden'); compute(); }
   requestAnimationFrame(loop);
 }
 main().catch((e) => showMsg('Start fehlgeschlagen: ' + e.message, 'err'));

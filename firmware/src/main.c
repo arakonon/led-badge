@@ -18,6 +18,8 @@
 #ifdef FLASHTEST
 #include "flashtest.h"
 #endif
+#include "player.h"
+#include "store.h"
 
 #include "power.h"
 #include "data.h"
@@ -52,27 +54,20 @@ static const char *menu_labels[] = {
 	"BT-PAIRING",
 	"CLOCK MODE",
 	"GAMES",
-	"SECURITY",
+	"SETTINGS",
 	"OFF"
 };
 #define MENU_IDX_ANIMATION 0
 #define MENU_IDX_BLE       1
 #define MENU_IDX_CLOCK     2
 #define MENU_IDX_GAMES     3
-#define MENU_IDX_SECURITY  4
+#define MENU_IDX_SETTINGS  4
 #define MENU_IDX_OFF       5
 
-#define ANI_BASE_SPEED_T      (200000) // uS
-#define ANI_MARQUE_SPEED_T    (100000) // uS
-#define ANI_FLASH_SPEED_T     (500000) // uS
 #define SCAN_BOOTLD_BTN_SPEED_T         (200000) // uS
-#define ANI_SPEED_STRATEGY(speed_level) \
-				(ANI_BASE_SPEED_T - ((speed_level) \
-				* ANI_BASE_SPEED_T / 8))
+#define UPLOAD_TICK_T         (200000) // uS
 
-#define ANI_NEXT_STEP       (1 << 0)
-#define ANI_MARQUE          (1 << 1)
-#define ANI_FLASH           (1 << 2)
+#define UPLOAD_TICK         (1 << 0)
 #define SCAN_BOOTLD_BTN     (1 << 3)
 #define BLE_NEXT_STEP       (1 << 4)
 #define CLOCK_TICK          (1 << 5)
@@ -90,7 +85,7 @@ static uint32_t sw_centiseconds = 0;
 static tmosTaskID common_taskid = INVALID_TASK_ID ;
 
 volatile uint16_t fb[LED_COLS] = {0};
-volatile int mode, is_play_sequentially = 1;
+volatile int mode;
 static int clock_active = 0;
 
 __HIGH_CODE
@@ -105,24 +100,9 @@ static void disp_stopwatch();
 void return_to_menu();
 static void enter_games_submenu(void);
 static void enter_security_submenu();
+static void enter_settings_submenu();
 static void bt_pairing_bypass();
 
-__HIGH_CODE
-static void bm_transition()
-{
-	if (is_play_sequentially) {
-		is_play_sequentially = 0;
-		bmlist_gohead();
-		return;
-	}
-
-	bmlist_current()->anim_step = 0;
-	bmlist_gonext();
-	if (bmlist_current() == bmlist_head()) {
-		is_play_sequentially = 1;
-		return;
-	}
-}
 void play_splash(xbm_t *xbm, int col, int row, int spT)
 {
 	while (ani_xbm_scrollup_pad(xbm, 11, 11, 11, fb, 0, 0) != 0) {
@@ -130,30 +110,11 @@ void play_splash(xbm_t *xbm, int col, int row, int spT)
 	}
 }
 
-void load_bmlist()
-{
-	data_legacy_t header;
-	data_get_header(&header);
-	if (memcmp(header.header, "wang", 5))
-		return; // There is no bitmap stored in flash
-
-	bm_t *curr_bm = bmlist_current();
-
-	for (int i=0; i<8; i++) {
-		bm_t *bm = flash2newbm(i);
-		if (bm == NULL)
-			continue;
-		bmlist_append(bm);
-	}
-	bmlist_gonext();
-
-	bmlist_drop(curr_bm);
-}
+static void disp_upload();
+static void progress_end();
 
 static uint16_t common_tasks(tmosTaskID task_id, uint16_t events)
 {
-	static int marque_step, flash_step;
-
 	if(events & SYS_EVENT_MSG) {
 		uint8 *pMsg = tmos_msg_receive(common_taskid);
 		if(pMsg != NULL)
@@ -163,48 +124,9 @@ static uint16_t common_tasks(tmosTaskID task_id, uint16_t events)
 		return (events ^ SYS_EVENT_MSG);
 	}
 
-	if(events & ANI_NEXT_STEP) {
-
-		static int (*animations[])(bm_t *bm, uint16_t *fb) = {
-			ani_scroll_left,
-			ani_scroll_right,
-			ani_scroll_up,
-			ani_scroll_down,
-			ani_fixed,
-			ani_animation,
-			ani_snowflake,
-			ani_picture,
-			ani_laser
-		};
-
-		bm_t *bm = bmlist_current();
-		if (animations[LEGACY_GET_ANIMATION(bm->modes)])
-			if (animations[LEGACY_GET_ANIMATION(bm->modes)](bm, fb) == 0
-				&& is_play_sequentially) {
-				bm->anim_step = 0;
-				bmlist_gonext();
-			}
-		if (bm->is_flash) {
-			ani_flash(bm, fb, flash_step);
-		}
-		if (bm->is_marquee) {
-			ani_marque(bm, fb, marque_step);
-		}
-
-		uint32_t t = ANI_SPEED_STRATEGY(LEGACY_GET_SPEED(bm->modes));
-		tmos_start_task(common_taskid, ANI_NEXT_STEP, t / 625);
-
-		return events ^ ANI_NEXT_STEP;
-	}
-
-	if (events & ANI_MARQUE) {
-		bm_t *bm = bmlist_current();
-		marque_step++;
-		if (bm->is_marquee) {
-			ani_marque(bm, fb, marque_step);
-		}
-
-		return events ^ ANI_MARQUE;
+	if (events & UPLOAD_TICK) {
+		disp_upload();
+		return events ^ UPLOAD_TICK;
 	}
 
 	if (events & SCAN_BOOTLD_BTN) {
@@ -215,20 +137,6 @@ static uint16_t common_tasks(tmosTaskID task_id, uint16_t events)
 		}
 
 		return events ^ SCAN_BOOTLD_BTN;
-	}
-
-	if (events & ANI_FLASH) {
-		bm_t *bm = bmlist_current();
-		flash_step++;
-
-		if (bm->is_flash) {
-			ani_flash(bm, fb, flash_step);
-		}
-		if (bm->is_marquee) {
-			ani_marque(bm, fb, marque_step);
-		}
-
-		return events ^ ANI_FLASH;
 	}
 
 	if (events & BLE_NEXT_STEP) {
@@ -272,6 +180,7 @@ void ble_setup()
 	legacy_registerService();
 	batt_registerService();
 	ng_registerService();
+	upload_registerService();
 #ifdef FLASHTEST
 	bletest_registerService();
 #endif
@@ -281,18 +190,13 @@ static void spawn_tasks()
 {
 	common_taskid = TMOS_ProcessEventRegister(common_tasks);
 
-	tmos_start_reload_task(common_taskid, ANI_MARQUE, ANI_MARQUE_SPEED_T / 625);
-	tmos_start_reload_task(common_taskid, ANI_FLASH, ANI_FLASH_SPEED_T / 625);
 	tmos_start_reload_task(common_taskid, SCAN_BOOTLD_BTN,
 				SCAN_BOOTLD_BTN_SPEED_T / 625);
-	tmos_start_task(common_taskid, ANI_NEXT_STEP, 500000 / 625);
 }
 
 static void start_ble_animation()
 {
-	tmos_stop_task(common_taskid, ANI_NEXT_STEP);
-	tmos_stop_task(common_taskid, ANI_MARQUE);
-	tmos_stop_task(common_taskid, ANI_FLASH);
+	player_stop();
 	memset(fb, 0, sizeof(fb));
 
 	tmos_start_reload_task(common_taskid, BLE_NEXT_STEP, 500000 / 625);
@@ -300,10 +204,8 @@ static void start_ble_animation()
 
 static void start_normal_animation()
 {
-	tmos_start_reload_task(common_taskid, ANI_MARQUE, ANI_MARQUE_SPEED_T / 625);
-	tmos_start_reload_task(common_taskid, ANI_FLASH, ANI_FLASH_SPEED_T / 625);
-	tmos_start_task(common_taskid, ANI_NEXT_STEP, 500000 / 625);
 	tmos_stop_task(common_taskid, BLE_NEXT_STEP);
+	player_start(fb);
 }
 
 static void resume_from_streaming()
@@ -317,9 +219,8 @@ static void resume_from_streaming()
 
 static void stop_all_animation()
 {
-	tmos_stop_task(common_taskid, ANI_NEXT_STEP);
-	tmos_stop_task(common_taskid, ANI_MARQUE);
-	tmos_stop_task(common_taskid, ANI_FLASH);
+	player_stop();
+	tmos_stop_task(common_taskid, UPLOAD_TICK);
 	tmos_stop_task(common_taskid, BLE_NEXT_STEP);
 	memset(fb, 0, sizeof(fb));
 }
@@ -418,10 +319,27 @@ static void disp_auth_code(uint16_t code)
 	fb_puts(buf, 4, 8, 2);   // centered on 44-col display, row 2
 }
 
-static void disp_clock()
+// Versatz der Uhr gegenueber der RTC in Sekunden (die RTC selbst bleibt
+// unangetastet, sie ist der Zeitgeber von TMOS und BLE)
+static int32_t clock_offset;
+
+static int32_t rtc_seconds_of_day()
 {
     uint16_t year, month, day, hour, minute, second;
     RTC_GetTime(&year, &month, &day, &hour, &minute, &second);
+    return hour * 3600 + minute * 60 + second;
+}
+
+void clock_set_time(int hour, int minute, int second)
+{
+    clock_offset = (hour * 3600 + minute * 60 + second - rtc_seconds_of_day()
+                    + 86400) % 86400;
+}
+
+static void disp_clock()
+{
+    int32_t t = (rtc_seconds_of_day() + clock_offset) % 86400;
+    int hour = t / 3600, minute = t / 60 % 60;
     memset(fb, 0, sizeof(fb));
 
     char buf[6];
@@ -484,8 +402,6 @@ static void menu_select(){
     switch (menu_cursor) {
         case MENU_IDX_ANIMATION:
             mode = NORMAL;
-            btn_onOnePress(KEY1, NULL);
-            btn_onOnePress(KEY2, bm_transition);
             mode_setup_normal();
             break;
         case MENU_IDX_BLE:
@@ -519,8 +435,8 @@ static void menu_select(){
         case MENU_IDX_GAMES:
             enter_games_submenu();
             break;
-        case MENU_IDX_SECURITY:
-            enter_security_submenu();
+        case MENU_IDX_SETTINGS:
+            enter_settings_submenu();
             break;
         case MENU_IDX_OFF:
             mode = POWER_OFF;
@@ -647,7 +563,119 @@ static void security_submenu_select()
 {
     badge_cfg.ble_security = (security_submenu_sel == 0) ? 1 : 0;
     cfg_writeflash_def(&badge_cfg);
-    return_to_menu();
+    enter_settings_submenu();
+}
+
+/* SETTINGS: 0 = Helligkeit, 1 = Security (PIN fuer Bluetooth-Uploads) */
+static int settings_sel = 0;
+
+static void disp_settings_submenu()
+{
+    memset(fb, 0, sizeof(fb));
+    fb_putchar_small('>', 0, settings_sel ? 6 : 0);
+    fb_puts_small("BRIGHTNESS", 10, 4, 0);
+    fb_puts_small("SECURITY", 8, 4, 6);
+}
+
+static void settings_nav()
+{
+    settings_sel ^= 1;
+    disp_settings_submenu();
+}
+
+/* Helligkeit: badge_cfg.led_brightness 0..3 = 25..100 % Leuchtdauer (wie
+ * upstream), 4 und 5 = noch dunkler (12 % und 5 %, siehe TMR0_IRQHandler).
+ * Wirkt sofort. KEY1 lang speichert, KEY2 lang verwirft */
+static const uint8_t bright_order[] = { 5, 4, 0, 1, 2, 3 }; // dunkel -> hell
+static const char *bright_pct[] = { "5%", "12%", "25%", "50%", "75%", "100%" };
+#define BRIGHT_STEPS (sizeof(bright_order))
+static uint8_t brightness_saved;
+
+static int bright_step()
+{
+    for (int k = 0; k < (int)BRIGHT_STEPS; k++)
+        if (bright_order[k] == badge_cfg.led_brightness)
+            return k;
+    return 2; // unbekannt: 25 %
+}
+
+static void disp_brightness()
+{
+    int k = bright_step();
+    memset(fb, 0, sizeof(fb));
+    fb_puts_small("BRIGHTNESS", 10, 0, 0);
+    for (int s = 0; s < (int)BRIGHT_STEPS; s++) // Felder, gefuellt bis zur Stufe
+        for (int x = 0; x < 3; x++)
+            fb[s * 4 + x] |= (s <= k || x != 1) ? 0x1F << 6 : 0x11 << 6;
+    fb_puts_small((char *)bright_pct[k], strlen(bright_pct[k]), 26, 6);
+}
+
+static void brightness_up()
+{
+    int k = bright_step();
+    if (k < (int)BRIGHT_STEPS - 1)
+        badge_cfg.led_brightness = bright_order[k + 1];
+    disp_brightness();
+}
+
+static void brightness_down()
+{
+    int k = bright_step();
+    if (k > 0)
+        badge_cfg.led_brightness = bright_order[k - 1];
+    disp_brightness();
+}
+
+static void brightness_save()
+{
+    if (badge_cfg.led_brightness != brightness_saved)
+        cfg_writeflash_def(&badge_cfg);
+    enter_settings_submenu();
+}
+
+static void brightness_cancel()
+{
+    badge_cfg.led_brightness = brightness_saved;
+    enter_settings_submenu();
+}
+
+static void enter_brightness()
+{
+    brightness_saved = badge_cfg.led_brightness;
+    badge_cfg.led_brightness = bright_order[bright_step()];
+    btn_onOnePress(KEY1, brightness_up);
+    btn_onOnePress(KEY2, brightness_down);
+#if HW_KEY_COUNT == 4
+    auxbtn_onOnePress(KEY3, brightness_save);
+    auxbtn_onOnePress(KEY4, brightness_cancel);
+#else
+    btn_onLongPress(KEY1, brightness_save);
+    btn_onLongPress(KEY2, brightness_cancel);
+#endif
+    disp_brightness();
+}
+
+static void settings_select()
+{
+    if (settings_sel == 0)
+        enter_brightness();
+    else
+        enter_security_submenu();
+}
+
+static void enter_settings_submenu()
+{
+    stop_all_animation();
+    btn_onOnePress(KEY1, settings_nav);
+    btn_onOnePress(KEY2, settings_nav);
+#if HW_KEY_COUNT == 4
+    auxbtn_onOnePress(KEY3, settings_select);
+    auxbtn_onOnePress(KEY4, return_to_menu);
+#else
+    btn_onLongPress(KEY1, settings_select);
+    btn_onLongPress(KEY2, return_to_menu);
+#endif
+    disp_settings_submenu();
 }
 
 static void bt_pairing_bypass()
@@ -670,10 +698,10 @@ static void enter_security_submenu()
     btn_onOnePress(KEY2, security_submenu_nav);   // navigate up/down
 #if HW_KEY_COUNT == 4
     auxbtn_onOnePress(KEY3, security_submenu_select);  // confirm
-    auxbtn_onOnePress(KEY4, return_to_menu);           // cancel
+    auxbtn_onOnePress(KEY4, enter_settings_submenu);   // cancel
 #else
     btn_onLongPress(KEY1, security_submenu_select);    // confirm
-    btn_onLongPress(KEY2, return_to_menu);              // cancel
+    btn_onLongPress(KEY2, enter_settings_submenu);     // cancel
 #endif
     disp_security_submenu();
 }
@@ -783,6 +811,7 @@ static void enter_games_submenu(void)
 void return_to_menu()
 {
     stop_all_animation();
+    progress_end();
     tmos_stop_task(common_taskid, CLOCK_TICK);
     tmos_stop_task(common_taskid, STOPWATCH_TICK);
     sw_state = SW_STOPPED;
@@ -841,33 +870,143 @@ static void disp_charging()
 	}
 }
 
-void clean_bmlist()
-{
-	bm_t *curr_bm = bmlist_current();
-	while (curr_bm->next != curr_bm)
-		bmlist_drop(curr_bm->next);
-}
-
-void reload_bmlist()
-{
-	clean_bmlist();
-	load_bmlist();
-}
-
 static void mode_setup_normal()
 {
-	btn_onOnePress(KEY2, bm_transition);
+	btn_onOnePress(KEY1, player_pause);
+	btn_onOnePress(KEY2, player_next);
 	btn_onLongPress(KEY1, NULL);
 	btn_onLongPress(KEY2, return_to_menu);
-	reload_bmlist();
 	start_normal_animation();
 }
 
 static void disp_ble_off()
 {
     memset(fb, 0, sizeof(fb));
-    fb_puts_small("BLUETOOTH", 9, 4, 0);
-    fb_puts_small("OFF", 3, 4, 6);
+    fb_puts_small("SAVED", 5, 4, 0);
+    fb_puts_small("BT OFF", 6, 4, 6);
+}
+
+/* Fortschritt beim Empfang (neuer Dienst oder alter Weg) und beim Umwandeln
+ * der alten Daten. Bleibt stehen, bis alles gespeichert ist. */
+enum { PROG_NONE = 0, PROG_UPLOAD, PROG_LEGACY };
+static int progress_src;
+static uint32_t legacy_done, legacy_total;
+
+static void disp_progress(const char *label, uint32_t done, uint32_t total)
+{
+	char buf[12];
+	int n = 0;
+	int pct = total ? (int)((uint64_t)done * 100 / total) : 0;
+	while (*label)
+		buf[n++] = *label++;
+	buf[n++] = ' ';
+	if (pct >= 100) buf[n++] = '1';
+	if (pct >= 10) buf[n++] = '0' + (pct / 10) % 10;
+	buf[n++] = '0' + pct % 10;
+	buf[n++] = '%';
+	buf[n] = 0;
+	memset(fb, 0, sizeof(fb));
+	fb_puts_small(buf, n, 0, 0);
+	int w = total ? (int)((uint64_t)done * LED_COLS / total) : 0;
+	for (int i = 0; i < w; i++)
+		fb[i] |= 0x3 << 8;
+}
+
+static void disp_upload()
+{
+	store_status_t st;
+	store_up_status(&st);
+	if (st.busy) {
+		disp_progress("SAVE", store_conv_progress(), 100);
+	} else if (progress_src == PROG_LEGACY) {
+		disp_progress("RX", legacy_done, legacy_total);
+	} else if (st.state == UP_VERIFY) {
+		disp_progress("CHECK", 1, 1);
+	} else {
+		disp_progress("RX", st.received, st.total);
+	}
+}
+
+static void progress_begin(int src)
+{
+	if (progress_src == PROG_NONE) {
+		stop_all_animation();
+		tmos_stop_task(common_taskid, CLOCK_TICK);
+		tmos_stop_task(common_taskid, STOPWATCH_TICK);
+		tmos_stop_task(common_taskid, BLE_OFF_DONE);
+		sw_state = SW_STOPPED;
+		clock_active = 0;
+		btn_onOnePress(KEY1, NULL);
+		btn_onOnePress(KEY2, NULL);
+		btn_onLongPress(KEY1, NULL);
+		btn_onLongPress(KEY2, return_to_menu);
+		tmos_start_reload_task(common_taskid, UPLOAD_TICK,
+					UPLOAD_TICK_T / 625);
+	}
+	progress_src = src;
+	disp_upload();
+}
+
+static void progress_end()
+{
+	tmos_stop_task(common_taskid, UPLOAD_TICK);
+	progress_src = PROG_NONE;
+}
+
+void legacy_rx_progress(uint32_t done, uint32_t total)
+{
+	legacy_done = done;
+	legacy_total = total;
+	if (progress_src != PROG_LEGACY)
+		progress_begin(PROG_LEGACY);
+}
+
+void legacy_rx_finished()
+{
+	if (progress_src == PROG_NONE)
+		progress_begin(PROG_LEGACY);
+	legacy_done = legacy_total;
+	disp_upload(); // zeigt "SAVE", bis STORE_EV_CONV_DONE kommt
+}
+
+static void disp_upload_error(int err)
+{
+	char buf[2] = { '0' + err % 10, 0 };
+	memset(fb, 0, sizeof(fb));
+	fb_puts_small("UPLOAD", 6, 0, 0);
+	fb_puts_small("ERROR", 5, 0, 6);
+	fb_puts_small(buf, 1, 24, 6);
+}
+
+void store_event(int ev)
+{
+	if (common_taskid == INVALID_TASK_ID)
+		return; // beim Start (store_init), noch keine Anzeige
+	switch (ev) {
+	case STORE_EV_UP_BEGIN:
+		progress_begin(PROG_UPLOAD);
+		break;
+	case STORE_EV_UP_DONE:
+		progress_end();
+		handle_after_rx();
+		break;
+	case STORE_EV_CONV_DONE:
+		// nur nach einem Empfang, nicht wenn inzwischen jemand im Menue ist
+		if (progress_src == PROG_LEGACY) {
+			progress_end();
+			handle_after_rx();
+		}
+		break;
+	case STORE_EV_UP_ERROR: {
+		store_status_t st;
+		store_up_status(&st);
+		progress_end();
+		disp_upload_error(st.err);
+		break;
+	}
+	default:
+		break;
+	}
 }
 
 void handle_after_rx()
@@ -1025,8 +1164,6 @@ int main()
 	pinscan();
 #endif
 
-	bmlist_init(LED_COLS * 4);
-
 	btn_init();
 	btn_onOnePress(KEY1, menu_up);
 	btn_onOnePress(KEY2, menu_down);
@@ -1049,11 +1186,13 @@ int main()
 	};
 	play_splash(&spl, 0, 0, badge_cfg.splash_speedT);
 
-	load_bmlist();
+	store_init(); // alte Texte/Bitmaps ggf. ins neue Format umwandeln
 
 	ble_setup();
 
 	spawn_tasks();
+	store_task_init();
+	player_init();
 	btn_init_task();
 #if HW_KEY_COUNT == 4
 	auxbtn_init_task();
@@ -1087,13 +1226,20 @@ void TMR0_IRQHandler(void)
 		i++;
 		state = i&3;
 
+		uint8_t b = badge_cfg.led_brightness;
 		if (state == 0) {
 			if ((i >> 1) >= LED_COLS)
 				i = 0;
 			led_show(&next); // vorberechnet, nur Register schreiben
+			if (b >= 4) {
+				// dunkler als 25 %: schon im Leucht-Tick (ca. 83 us)
+				// wieder abschalten, Bildrate bleibt gleich
+				mDelayuS(b == 4 ? 40 : 15);
+				leds_off();
+			}
 			return;
 		}
-		if (state > (badge_cfg.led_brightness&3))
+		if (b >= 4 || state > (b & 3))
 			leds_off();
 		if (state == 3) { // naechste Doppelspalte vorberechnen
 			int d = (i >> 2) + 1;

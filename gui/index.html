@@ -12,10 +12,15 @@
     <canvas id="logo" width="36" height="36" aria-hidden="true"></canvas>
     <div>
       <h1>Badge Studio</h1>
-      <p class="sub">Video → 11×44 LED-Badge</p>
+      <p class="sub">Video, Text, Pixel → 11×44 LED-Badge</p>
     </div>
   </div>
-  <div class="filebar">
+  <div class="seg srcseg" id="srcSeg">
+    <button data-v="video">Video</button>
+    <button data-v="text">Text</button>
+    <button data-v="draw">Zeichnen</button>
+  </div>
+  <div class="filebar" data-src="video">
     <select id="videoSelect" title="Videos und GIFs aus Downloads"></select>
     <input id="pathInput" type="text" placeholder="…oder Pfad zu einer Datei" spellcheck="false">
     <button id="loadBtn" class="btn">Laden</button>
@@ -25,7 +30,7 @@
 <main id="app" class="grid">
  <div class="col">
   <!-- Quelle -->
-  <section class="card source">
+  <section class="card source" data-src="video">
     <div class="card-head">
       <h2>Quelle</h2>
       <span id="srcInfo" class="muted"></span>
@@ -40,7 +45,7 @@
 
   <!-- Zeitleiste + Badge folgen unten in derselben Spalte -->
   <!-- Zeitleiste -->
-  <section class="card timeline">
+  <section class="card timeline" data-src="video">
     <div class="card-head">
       <h2>Zeitleiste</h2>
       <div class="range-inputs">
@@ -51,6 +56,45 @@
     </div>
     <canvas id="tlCanvas" height="64"></canvas>
     <p class="hint">Griffe ziehen = Bereich · Klick = Position · Striche = übernommene Bilder</p>
+  </section>
+
+  <!-- Text -->
+  <section class="card textcard" data-src="text">
+    <div class="card-head"><h2>Text</h2><span class="muted">Schrift wie auf dem Badge</span></div>
+    <textarea id="textIn" rows="3" spellcheck="false" placeholder="Text eingeben … Icons z. B. :heart: :happy:"></textarea>
+    <p class="hint">Icons: <span id="iconList" class="iconlist"></span></p>
+  </section>
+
+  <!-- Zeichnen -->
+  <section class="card drawcard" data-src="draw">
+    <div class="card-head">
+      <h2>Zeichnen</h2>
+      <span class="muted">Ziehen = malen · Rechtsklick/⌥ = radieren</span>
+    </div>
+    <div class="drawtools">
+      <div class="seg small" id="toolSeg">
+        <button data-v="pen">Stift</button><button data-v="erase">Radierer</button>
+      </div>
+      <button class="btn ghost small" data-act="clear">Leeren</button>
+      <button class="btn ghost small" data-act="invert">Invertieren</button>
+      <button class="btn ghost small icon" data-act="left" title="Bild nach links schieben">←</button>
+      <button class="btn ghost small icon" data-act="right" title="Bild nach rechts schieben">→</button>
+      <button class="btn ghost small icon" data-act="up" title="Bild nach oben schieben">↑</button>
+      <button class="btn ghost small icon" data-act="down" title="Bild nach unten schieben">↓</button>
+      <label class="tgl"><input type="checkbox" id="onion"><span>Vorheriges Bild zeigen</span></label>
+      <label class="tgl" title="„+ Bild“ kopiert das aktuelle Bild, damit man daran weitermalen kann"><input type="checkbox" id="keepIn"><span>Neues Bild übernimmt das aktuelle</span></label>
+    </div>
+    <div class="bezel"><canvas id="drawCanvas"></canvas></div>
+    <div class="framesbar">
+      <div class="frames" id="framesStrip"></div>
+      <div class="framebtns">
+        <button class="btn small" data-act="add" title="Neues Bild dahinter (leer oder Kopie, siehe Häkchen oben)">+ Bild</button>
+        <button class="btn ghost small" data-act="dup" title="Aktuelles Bild verdoppeln">Duplizieren</button>
+        <button class="btn ghost small" data-act="del">Löschen</button>
+        <button class="btn ghost small icon" data-act="prev" title="Bild nach vorn">◀</button>
+        <button class="btn ghost small icon" data-act="next" title="Bild nach hinten">▶</button>
+      </div>
+    </div>
   </section>
 
   <!-- Badge-Vorschau -->
@@ -74,7 +118,33 @@
   <section class="card settings">
     <div class="card-head"><h2>Einstellungen</h2></div>
 
-    <div class="group">
+    <div class="group" data-src="text">
+      <label class="glabel">Text</label>
+      <div class="seg" id="effSeg">
+        <button data-v="left">Laufschrift ←</button>
+        <button data-v="right">Laufschrift →</button>
+        <button data-v="fixed">Fest</button>
+      </div>
+      <div class="row" data-eff="left right">
+        <span>Tempo</span><input type="range" id="tSpeed" min="2" max="60" step="1"><output id="tSpeedOut"></output>
+      </div>
+      <div class="row" data-eff="fixed">
+        <span title="Bei längerem Text: Anzeigedauer je 44-Pixel-Seite">Seite</span><input type="range" id="tPage" min="0.2" max="10" step="0.1"><output id="tPageOut"></output>
+      </div>
+      <div class="toggles">
+        <label class="tgl"><input type="checkbox" id="tInvert"><span>Invertieren</span></label>
+      </div>
+    </div>
+
+    <div class="group" data-src="draw">
+      <label class="glabel">Animation</label>
+      <div class="row">
+        <span>Bilddauer</span><input type="range" id="dDur" min="20" max="2000" step="10"><output id="dDurOut"></output>
+      </div>
+      <p class="hint">Alle Bilder laufen in Schleife, jedes so lange. Ein einzelnes Bild bleibt stehen.</p>
+    </div>
+
+    <div class="group" data-src="video">
       <label class="glabel">Darstellung</label>
       <div class="seg" id="fitSeg">
         <button data-v="crop">Ausschnitt</button>
@@ -92,7 +162,7 @@
       </div>
     </div>
 
-    <div class="group">
+    <div class="group" data-src="video">
       <label class="glabel">Bild</label>
       <div class="row">
         <span title="Ab welcher Helligkeit eine LED leuchtet">Schwelle</span><input type="range" id="threshold" min="1" max="255" step="1"><output id="thresholdOut"></output>
@@ -107,22 +177,17 @@
       </div>
     </div>
 
-    <div class="group">
+    <div class="group" data-src="video">
       <label class="glabel">Zeit</label>
       <div class="seg" id="modeSeg">
         <button data-v="realtime" title="Ganzer Bereich, läuft so lange wie das Original">Echtzeit</button>
-        <button data-v="all" title="Ganzer Bereich, möglichst flüssig (Zeitraffer)">Alles</button>
         <button data-v="every" title="Nur jedes N-te Bild des Videos behalten">Jedes N-te</button>
-        <button data-v="smooth" title="Flüssig, Bereich wird gekürzt">Flüssig</button>
+        <button data-v="timelapse" title="Jedes N-te Bild im Originaltakt: N-mal schneller">Zeitraffer</button>
       </div>
-      <div class="row" data-mode="every">
+      <div class="row" data-mode="every timelapse">
         <span>N</span><input type="range" id="everyN" min="1" max="60" step="1"><output id="everyNOut"></output>
       </div>
-      <p class="hint" id="everyHint" data-mode="every"></p>
-      <div class="row">
-        <span>Tempo</span>
-        <select id="speedSel"></select>
-      </div>
+      <p class="hint" id="everyHint" data-mode="every timelapse"></p>
     </div>
 
     <div class="group">
@@ -136,12 +201,6 @@
           <button data-v="white" style="--c:#f2f2f2" title="Weiß"></button>
         </div>
       </div>
-      <div class="row">
-        <span>Helligkeit</span>
-        <div class="seg small" id="brightSeg">
-          <button data-v="25">25%</button><button data-v="50">50%</button><button data-v="75">75%</button><button data-v="100">100%</button>
-        </div>
-      </div>
     </div>
   </section>
 
@@ -153,9 +212,13 @@
       <div class="membar" id="membar"></div>
     </div>
     <div id="warn" class="warn hidden"></div>
+    <div class="pinrow">
+      <label for="pinIn">PIN</label>
+      <input id="pinIn" name="badge-pin" type="text" inputmode="numeric" maxlength="4" placeholder="––––" spellcheck="false" autocomplete="one-time-code">
+      <span class="muted">nur wenn am Badge SECURITY an ist: die Zahl, die es nach BT-PAIRING zeigt</span>
+    </div>
     <div class="send">
-      <button id="sendUsb" class="btn primary">Per USB senden</button>
-      <button id="sendBle" class="btn">Per Bluetooth senden</button>
+      <button id="sendBle" class="btn primary">Per Bluetooth senden</button>
     </div>
     <div class="progress hidden" id="progressWrap"><div id="progressBar"></div></div>
     <p id="sendMsg" class="sendmsg"></p>

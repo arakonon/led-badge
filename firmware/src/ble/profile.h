@@ -5,6 +5,7 @@ int legacy_registerService();
 int devInfo_registerService();
 int batt_registerService();
 int ng_registerService();
+int upload_registerService(void);
 
 bStatus_t ng_notify(uint8_t *pValue, uint8_t len);
 

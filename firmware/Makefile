@@ -97,6 +97,11 @@ src/flappy.c \
 src/pong.c \
 src/flashtest.c \
 src/anim.c \
+src/store.c \
+src/legacyconv.c \
+src/player.c \
+src/heap.c \
+src/ble/profile/upload.c \
 
 # Aux buttons (KEY3/KEY4) only exist on 4-key hardware
 ifeq ($(KEY_COUNT), 4)

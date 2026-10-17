@@ -1,7 +1,8 @@
 # LED-Namensschild 11x44 (NB1144) vom Mac steuern
 
-Eigene Inhalte (Texte, Bilder, Animationen, Videos, Pong) per USB oder Bluetooth aufs Badge – ohne die
-Firmware anzufassen. Die Handy-App funktioniert weiter (sie überschreibt aber, was vom Mac kam, und umgekehrt).
+Eigene Inhalte (Texte, gemalte Bilder, Animationen, Videos) per Bluetooth aufs Badge. Seit 17.10.2026 läuft
+auf dem Badge die Open-Source-Firmware mit eigenem Animationsspeicher (siehe unten); die Werkzeuge für die
+Hersteller-Firmware liegen in `legacy/`.
 
 ## Gerät
 
@@ -31,9 +32,14 @@ Firmware anzufassen. Die Handy-App funktioniert weiter (sie überschreibt aber, 
 | `Badge Studio.command` / `studio` | Startet die GUI (Doppelklick im Finder bzw. Terminal) |
 | `gui.py`, `gui/` | Badge Studio: Server + Weboberfläche |
 | `badge` / `badge.py` | Texte/Bilder senden (CLI) + Python-API, Protokoll-Header, Tempo-Modell |
-| `video.py` | Video/GIF → Animation (CLI) |
-| `pong.py` | Endlos-Pong als Animation |
+| `video.py` | Video/GIF → Animationsspeicher (CLI) |
+| `legacy/` | alte Werkzeuge für die Hersteller-Firmware: Badge Studio, `video.py`, `pong.py` (siehe unten) |
 | `beispiel_eigener_code.py` | Minimalbeispiel für eigenen Code |
+| `firmware/` | Open-Source-Firmware mit eigenen Patches (siehe unten und `HANDOFF_FIRMWARE.md`) |
+| `tools/anim_upload.py` | Animationen in den Speicher der Open-Source-Firmware laden (BLE, mit Fortsetzen) |
+| `tools/anim_codec.py` | Video → `.anim` (Format „ANIM v1“) |
+| `tools/hosttest/` | Tests für Encoder und Animationsspeicher auf dem Mac |
+| `anim/` | fertige `.anim`-Dateien (Bad Apple, Testball) |
 | `upstream/` | fossasia/led-name-badge-ls32 (Schrift, Icons) |
 | `.venv/` | Python-Umgebung (hidapi, bleak, pillow) |
 | `.cache/` | von Badge Studio dekodierte Videos – kann jederzeit gelöscht werden |
@@ -45,24 +51,32 @@ Firmware anzufassen. Die Handy-App funktioniert weiter (sie überschreibt aber, 
 Ein Alias der `.command`-Datei kann ins Dock oder auf den Schreibtisch. Läuft es schon, wird nur ein neuer Tab
 geöffnet. Der Server beendet sich ~30 s nach dem Schließen des letzten Tabs selbst.
 
-- **Quelle:** bei *Ausschnitt* das Original mit Rahmen um den genutzten Streifen (ziehen = verschieben,
-  Mausrad = Zoom); bei *Strecken* und *Ganz* das Bild im Badge-Format 4:1, so verzerrt bzw. verkleinert wie
-  es auf dem Badge landet. LED-Raster darüber
-- **Zeitleiste:** Start/Ende-Griffe, Striche = übernommene Bilder, gelb = abgeschnittener Rest, Hover zeigt das Bild
-- **Badge-Vorschau:** läuft im gemessenen Badge-Tempo; Leertaste = Play/Pause, Pfeiltasten = Einzelbild
-- **Schwelle:** ab welcher Helligkeit eine LED leuchtet (Video: 256 Graustufen 0 = schwarz … 255 = weiß,
-  angezeigt in %). Histogramm + Vergleichsleiste: aktuelles Bild bei 5 Schwellen, Klick übernimmt.
-  Dazu Invertieren und Dithering (Floyd-Steinberg) für Zwischentöne
-- **Zeitmodi:**
-  - *Echtzeit* – ganzer Bereich in Originallänge (wählt Tempo + jedes N-te Bild automatisch)
-  - *Alles* – ganzer Bereich, möglichst flüssig (Zeitraffer)
-  - *Jedes N-te* – nur jedes N-te Bild; Tempo „Automatisch“ wählt die Stufe, die der Originalgeschwindigkeit
-    (Video-fps ÷ N) am nächsten kommt, der Hinweis zeigt die Abweichung. Bei 30 fps sind **N = 8** (Tempo 6)
-    und **N = 24** (Tempo 3) praktisch Echtzeit
-  - *Flüssig* – Abtastung im Badge-Takt, Bereich wird gekürzt
-- **Senden** per USB oder Bluetooth mit Fortschritt – gesendet wird Bit für Bit, was die Vorschau zeigt
+Oben wählt man die Quelle:
+
+- **Video:** Video oder GIF aus „Downloads“ wählen oder Pfad eingeben, *Laden*.
+  - **Quelle:** bei *Ausschnitt* das Original mit Rahmen um den genutzten Streifen (ziehen = verschieben,
+    Mausrad = Zoom); bei *Strecken* und *Ganz* das Bild im Badge-Format 4:1, so verzerrt bzw. verkleinert wie
+    es auf dem Badge landet. LED-Raster darüber
+  - **Zeitleiste:** Start/Ende-Griffe, Striche = übernommene Bilder, Hover zeigt das Bild
+  - **Schwelle:** ab welcher Helligkeit eine LED leuchtet (256 Graustufen, angezeigt in %). Histogramm +
+    Vergleichsleiste: aktuelles Bild bei 5 Schwellen, Klick übernimmt. Dazu Invertieren und Dithering
+  - **Zeit:** *Echtzeit* (alle Bilder, Originalgeschwindigkeit), *Jedes N-te* (gleiche Länge, ruckeliger),
+    *Zeitraffer* (jedes N-te Bild im Originaltakt = N× schneller)
+- **Text:** Badge-Schrift mit Icons (`:heart:` usw., Liste unter dem Feld), Laufschrift ←/→ oder fest,
+  Tempo in px/s, Invertieren
+- **Zeichnen:** Pixel-Editor 44×11 (ziehen = malen, Rechtsklick/⌥ = radieren) mit mehreren Bildern und
+  Bilddauer. *Vorheriges Bild zeigen* blendet das vorige Bild schwach ein; **„Neues Bild übernimmt das
+  aktuelle“** (Standard an) kopiert bei *+ Bild* das aktuelle Bild, damit man weitermalen kann, statt neu
+  anzufangen. Verschieben, Invertieren, Duplizieren; alles bleibt im Browser gespeichert
+
+Rechts: **Badge-Vorschau** im echten Tempo (Leertaste = Play/Pause, Pfeiltasten = Einzelbild), Speicheranzeige
+in KB (exakt berechnet, 256 KB), Feld **PIN** (nur bei SECURITY am Badge) und **Per Bluetooth senden**.
+Vorher am Badge BT-PAIRING wählen. Jedes Senden ersetzt den ganzen Animationsspeicher.
 
 ## Texte und Bilder (CLI)
+
+Mit der Open-Source-Firmware nur per Bluetooth (`--ble`, ggf. `--pin`); das Badge wandelt die Nachrichten
+in seinen Animationsspeicher um. USB und `-B` galten für die Hersteller-Firmware.
 
 ```sh
 ~/led-badge/badge "Hallo Welt"                    # per USB
@@ -89,34 +103,36 @@ Bis zu 8 Nachrichten; Optionen kommagetrennt pro Nachricht. Umlaute werden unter
 ```sh
 cd ~/led-badge
 .venv/bin/python video.py clip.mp4 --preview                 # Vorschau → video_preview.gif, nichts senden
-.venv/bin/python video.py clip.mp4                           # Tempo 8, so viel wie passt (~30 s)
+.venv/bin/python video.py clip.mp4                           # ganzes Video in Originalgeschwindigkeit
 .venv/bin/python video.py clip.mp4 --start 1:45 -t 20        # Ausschnitt
-.venv/bin/python video.py clip.mp4 --realtime                # ganzes Video in Originallänge
-.venv/bin/python video.py clip.mp4 --all                     # ganzes Video als Zeitraffer
-.venv/bin/python video.py clip.mp4 --every 8                 # jedes 8. Bild
+.venv/bin/python video.py clip.mp4 --every 2                 # jedes 2. Bild, gleiche Länge
+.venv/bin/python video.py clip.mp4 --every 4 --timelapse     # jedes 4. Bild im Originaltakt = 4× schneller
 ```
+
+Passt das Video nicht in die 256 KB, wird automatisch jedes N-te Bild genommen (N so klein wie möglich).
 
 | Option | Bedeutung |
 |---|---|
 | `--fit crop` / `stretch` / `letterbox` | Streifen ausschneiden (Standard) / auf 44×11 strecken / ganzes Bild klein mittig |
 | `--crop-y 0.3` | Höhe des Streifens (0 = oben, 0.5 = Mitte, 1 = unten) |
 | `--threshold`, `--invert` | Helligkeitsschwelle 0..255, Schwarz/Weiß tauschen |
-| `-s` | Tempo fest vorgeben |
-| `--ble` | per Bluetooth senden |
+| `--pin 1234` | bei SECURITY am Badge |
 
 Tipps: kontrastreiche Videos (Silhouetten, Strichgrafik) funktionieren am besten; bei 11 px Höhe wirken
 gestreckte Bilder oft besser als abgeschnittene; Weiß-auf-Schwarz sieht auf LEDs meist besser aus.
 
-## Pong
+## Legacy (Hersteller-Firmware)
+
+Für die Original-Firmware (8 Nachrichten × 42 Bilder, feste Tempostufen, 48 px breite Bilder) liegen die alten
+Werkzeuge unverändert in `legacy/`. Sie laufen gegen die Open-Source-Firmware zwar auch (über den alten Weg),
+nutzen aber deren Speicher nicht aus.
 
 ```sh
-~/led-badge/.venv/bin/python ~/led-badge/pong.py             # Endlos-Pong (336 Frames, ~30 s Schleife)
-~/led-badge/.venv/bin/python ~/led-badge/pong.py --seed 7    # andere Partie
-~/led-badge/.venv/bin/python ~/led-badge/pong.py --preview   # Vorschau als GIF/PNG
+~/led-badge/.venv/bin/python ~/led-badge/legacy/gui.py       # altes Badge Studio (Port 8766), USB/BLE, Tempostufen
+~/led-badge/.venv/bin/python ~/led-badge/legacy/video.py clip.mp4 --realtime
+~/led-badge/.venv/bin/python ~/led-badge/legacy/pong.py      # Endlos-Pong (336 Frames, ~30 s Schleife)
+~/led-badge/.venv/bin/python ~/led-badge/legacy/pong.py --preview
 ```
-
-Die Ballwechsel werden aus Trefferpunkten berechnet (zufällige Winkel, Bandenabpraller, steigendes Tempo); am
-Ende verpasst der linke Schläger, kurze Pause, neuer Aufschlag = Frame 0 → nahtlose Endlosschleife ohne Mac.
 
 ## Eigener Code
 
@@ -131,10 +147,10 @@ BleBadge().send([text("per Funk")], mode="fixed")     # Bluetooth
 ```
 
 Animationen: Frames 48×11 nebeneinander in ein Bild, `mode="animation"`, je Nachricht max. 42 Frames –
-`pong.messages(frames)` verteilt eine Frame-Liste automatisch auf Nachrichten. `send(..., progress=cb)` meldet
+`legacy/pong.py` (`messages(frames)`) verteilt eine Frame-Liste automatisch auf Nachrichten. `send(..., progress=cb)` meldet
 den Fortschritt. Tempo-Modell: `badge.SPEED_FPS`.
 
-## Ausprobierte Grenzen dieser Firmware (Stand 17.10.2026)
+## Ausprobierte Grenzen der Hersteller-Firmware (Stand 17.10.2026)
 
 | Was | Ergebnis |
 |---|---|
@@ -165,12 +181,45 @@ Stoppuhr von „Tx 01“ bis zum nächsten Abschnitt messen; Werte in `SPEED_TIC
 [fossasia/badgemagic-firmware](https://github.com/fossasia/badgemagic-firmware) läuft auf dem Badge (Platine
 B1144C, CH582M), die Originalfirmware ist weg (war auslesegeschützt). Der Ordner `firmware/` enthält den Quellcode
 auf Basis von upstream `b2137f0` plus eigene Patches (Liste, Messwerte und Arbeitsablauf in `HANDOFF_FIRMWARE.md`).
-Wichtigste Neuerung: Animationen liegen im freien Code-Flash (256 KB ab 0x30000) im eigenen Format „ANIM v1“
-(`tools/anim_codec.py`) und werden per BLE hochgeladen (`tools/ble_bulktest.py`). Bad Apple läuft damit komplett
-(6572 Frames, 30 FPS, 64,7 KB). USB geht mit dieser Firmware im Normalbetrieb nicht (upstream #152), nur BLE.
+USB geht mit dieser Firmware im Normalbetrieb nicht (upstream #152), alles läuft per **Bluetooth**: am Badge
+vorher **BT-PAIRING** wählen.
+
+**Bedienung (2 Tasten):** KEY1 kurz = hoch, KEY2 kurz = runter, KEY1 lang = auswählen, KEY2 lang = zurück,
+KEY2 > 2 s = Bootloader (zum Flashen). In **ANIMATION**: KEY1 kurz = Pause, KEY2 kurz = einen Eintrag festhalten
+bzw. zum nächsten (nach dem letzten wieder alle der Reihe nach).
+
+**SETTINGS:** *BRIGHTNESS* (6 Stufen 5 / 12 / 25 / 50 / 75 / 100 %, KEY1/KEY2 kurz = heller/dunkler, wirkt sofort, KEY1 lang = speichern,
+KEY2 lang = verwerfen) und *SECURITY* (ENABLE = bei BT-PAIRING zeigt das Badge eine 4-stellige PIN, Uploads
+gehen nur mit dieser PIN; schützt davor, dass jemand in Funkreichweite etwas aufspielt). PIN angeben: Badge Studio
+Feld „PIN“, CLI `--pin 1234` (`badge --ble`, `badge --anim`, `tools/anim_upload.py`). Ohne PIN lehnt das Badge ab.
+Einstellungen bleiben nach Aus/Ein erhalten.
+
+### Animationsspeicher
+
+Alles, was ANIMATION zeigt, liegt im freien Code-Flash (**256 KB ab 0x30000**) im Format „ANIM v1“
+(`tools/anim_codec.py`, ca. 10 B je Bild bei Bad Apple). Er übersteht Ausschalten, den Bootloader und
+Firmware-Updates (geprüft). Inhalt = Liste von bis zu 32 Animationen, jede mit eigener Bildrate und
+Wiederholungszahl; jeder Upload ersetzt den ganzen Inhalt. Gültig wird ein Upload erst nach CRC-Prüfung,
+ein abgebrochener Upload wird also nie halb angezeigt (dann steht „NO DATA“).
+
+| Weg | Befehl | Was passiert |
+|---|---|---|
+| Neu: Animationen | `badge --anim film.mp4 clip.anim:3` oder `tools/anim_upload.py …` | Videos/GIFs/`.anim` als Liste, `:3` = 3× abspielen. **Fortsetzen nach Abbruch:** denselben Befehl noch mal starten |
+| Neu: Video | `.venv/bin/python video.py clip.mp4` | ganzes Video in Originalgeschwindigkeit; passt es nicht, automatisch jedes N-te Bild. `--every N` (gleiche Länge, ruckeliger), `--every N --timelapse` (N× schneller), `--preview` |
+| Neu: GUI | Badge Studio: oben **Video / Text / Zeichnen** | Video: Echtzeit / Jedes N-te / Zeitraffer. Text: Badge-Schrift mit Icons, Laufschrift ←/→ oder fest, Tempo in px/s. Zeichnen: Pixel-Editor 44×11 mit mehreren Bildern, Bilddauer, vorheriges Bild schwach sichtbar, „Neues Bild übernimmt das aktuelle“, Verschieben, Invertieren (bleibt im Browser gespeichert). Speicheranzeige in KB (exakt berechnet), „Per Bluetooth senden“ |
+| Alt: Texte, Bilder | `badge --ble "Hallo" …`, Hersteller-App | Badge wandelt nach dem Empfang ins neue Format um (Anzeige „RX“ → „SAVE“ → „SAVED / BT OFF“). Alle Effekte wie vorher; kurze Nachrichten laufen in der Abfolge mindestens 3 s |
+| Status | `tools/anim_upload.py --status` | Zustand des Badges (Upload, Fehler, Diagnose-Zeiten) |
+
+Zahlen: Upload ca. 16–22 KB/s (256 KB in ca. 15 s), Bad Apple komplett (6572 Bilder, 3:39 min) = 64 KB.
+Bei SECURITY an: `--pin` mit der am Badge angezeigten PIN.
+
+Tempo des alten Wegs (Texte): Takt = 200 ms − 25 ms × (Tempo − 1); im Modus Animation steht jedes Bild
+5 Takte (1000 … 125 ms). Bilder sind hier **44 px** breit (Hersteller-Firmware: 48), deshalb Videos besser
+über den neuen Weg schicken.
 
 Bauen und Flashen siehe `HANDOFF_FIRMWARE.md`. Die Toolchain (xPack GCC 15.2.0) und `wchisp` liegen lokal unter
-`tools/`, sind aber nicht im Repository.
+`tools/`, sind aber nicht im Repository. Host-Tests (Encoder, Speicher mit simuliertem Flash):
+`tools/hosttest/run_store_sim.sh`.
 
 ## Protokoll (kurz)
 

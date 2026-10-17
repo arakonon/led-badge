@@ -75,7 +75,7 @@ bm_t *bmlist_drop(bm_t *bm)
 	if (bm == current)
 		current = (next == bm) ? NULL : next;
 
-	free(bm);
+	bm_free(bm); // upstream: free(bm), die Pixel blieben liegen
 	return (next == bm) ? NULL : next;
 }
 
