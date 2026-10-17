@@ -1,8 +1,11 @@
 # Handoff: Open-Source-Firmware auf dem LED-Badge
 
 Stand: 17.10.2026, ca. 21:45. Für einen neuen Chat: diese Datei lesen, bei Bedarf auch `~/led-badge/README.md`.
-Nutzer spricht Deutsch. Commits ohne Claude als Co-Author (globale CLAUDE.md). `~/led-badge` ist kein Git-Repo,
-`~/led-badge/firmware` ist ein Git-Klon von upstream mit lokalen, nicht committeten Änderungen (`git diff`; die neuen
+Nutzer spricht Deutsch. Commits ohne Claude als Co-Author (globale CLAUDE.md). `~/led-badge` ist seit 17.10. ein
+Git-Repo, **privat auf GitHub: https://github.com/arakonon/led-badge** (Branch `main`). Es versioniert auch die Dateien
+in `firmware/` als normale Dateien. `firmware/.git` (Upstream-Verlauf) bleibt trotzdem erhalten und wird vom äußeren
+Repo ignoriert. Toolchain, wchisp, `.venv`, `upstream/` und Builds stehen in `.gitignore`.
+`~/led-badge/firmware` ist zusätzlich ein Git-Klon von upstream mit lokalen, nicht committeten Änderungen (`git diff`; die neuen
 Dateien `src/anim.c/.h` und `src/flashtest.c/.h` sind untracked, also nur in `git status` sichtbar).
 
 ## Aktueller Stand
