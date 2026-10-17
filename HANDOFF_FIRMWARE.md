@@ -43,7 +43,7 @@ Dateien `src/anim.c/.h` und `src/flashtest.c/.h` sind untracked, also nur in `gi
 1. USB-Problem #152: bräuchte einen USB-UART-Adapter an TX/RX (921600 Baud), ohne Adapter nicht sinnvoll
 2. Erledigt 18.10.: SECURITY + PIN für alle Wege (Studio-Feld „PIN“, `--pin` bei `badge --ble`, `--anim`, `anim_upload`)
 3. Möglich: Diagnosefelder `step_max`/`rx_done` im Status wieder entfernen (schaden nicht)
-4. Nichts committet: der Nutzer hat nicht ums Committen gebeten
+4. Alles committet und gepusht (18.10.2026, `da7ac33`)
 
 ## Ergebnisse Umbau (17.10.2026, am Badge gemessen)
 - **Verbindungsabbruch beim alten BLE-Upload** hatte drei Ursachen, alle behoben: (a) `legacy_ble_rx()` stellte beim
