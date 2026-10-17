@@ -1,0 +1,351 @@
+#include "leddrv.h"
+
+#define LED_PINCOUNT (23)
+
+static uint32_t g_pindrive_strong;
+
+#ifdef DRVTEST
+volatile int led_drvtest_mode;
+#endif
+
+typedef enum {
+	FLOATING,
+	LOW,
+	HIGH,
+} tristate_t;
+
+typedef struct pinbank {
+	volatile uint8_t *base;
+
+	uint32_t bankpins_mask;
+
+	uint32_t out_val;
+	uint32_t dir_val;
+	uint32_t drv_val;
+} pinbank_t;
+
+typedef struct pindesc {
+	pinbank_t *bank;
+	uint32_t pin_mask;
+} pindesc_t;
+
+static struct pinbanks {
+	pinbank_t A;
+	pinbank_t B;
+} g_PinBanks;
+
+
+static void gpio_pin_set(const pindesc_t *desc, tristate_t state)
+{
+	switch(state) {
+	case FLOATING:
+		desc->bank->dir_val &= ~desc->pin_mask;
+		break;
+	case HIGH:
+		desc->bank->dir_val |= desc->pin_mask;
+		desc->bank->out_val |= desc->pin_mask;
+		break;
+	default:
+		desc->bank->dir_val |= desc->pin_mask;
+		desc->bank->out_val &= ~desc->pin_mask;
+	}
+}
+
+static void gpio_bank_tristate(pinbank_t *bank)
+{
+	volatile uint32_t *out = (volatile uint32_t *)(bank->base + GPIO_OUT);
+	volatile uint32_t *drv = (volatile uint32_t *)(bank->base + GPIO_PD_DRV);
+	volatile uint32_t *dir = (volatile uint32_t *)(bank->base + GPIO_DIR);
+	uint32_t bankpins_mask;
+
+	// Get state for pins we do NOT control
+	bankpins_mask = bank->bankpins_mask;
+	bank->out_val =
+		(bank->out_val & bankpins_mask) | (*out & ~bankpins_mask);
+	bank->dir_val =
+		(bank->dir_val & bankpins_mask) | (*dir & ~bankpins_mask);
+	bank->drv_val =
+		(g_pindrive_strong & bank->dir_val & bankpins_mask) | (*drv & ~bankpins_mask);
+
+	// ... and tristate pins, we DO control
+	*dir = (bank->dir_val & ~bankpins_mask);
+}
+
+static void gpio_bank_apply(pinbank_t *bank)
+{
+	volatile uint32_t *out = (volatile uint32_t *)(bank->base + GPIO_OUT);
+	volatile uint32_t *drv = (volatile uint32_t *)(bank->base + GPIO_PD_DRV);
+	volatile uint32_t *dir = (volatile uint32_t *)(bank->base + GPIO_DIR);
+
+	*out = bank->out_val;
+	*drv = bank->drv_val;
+	*dir = bank->dir_val;
+}
+
+#define GPIO_APPLY_ALL() do { \
+	gpio_bank_tristate(&g_PinBanks.A); \
+	gpio_bank_tristate(&g_PinBanks.B); \
+	gpio_bank_apply(&g_PinBanks.A); \
+	gpio_bank_apply(&g_PinBanks.B); \
+} while (0)
+
+
+#define PINDESC(bank_, pinnr_) { \
+	&g_PinBanks.bank_ , \
+	GPIO_Pin_##pinnr_ \
+}
+
+static const pindesc_t led_pins[LED_PINCOUNT] = {
+	PINDESC(A, 15), // A
+	PINDESC(B, 18), // B
+	PINDESC(B, 0),  // C
+	PINDESC(B, 7),  // D
+	PINDESC(A, 12), // E
+	PINDESC(A, 10), // F
+	PINDESC(A, 11), // G
+	PINDESC(B, 9),  // H
+	PINDESC(B, 8),  // I
+#ifdef HARDWARE_REV3
+	PINDESC(B, 17), // J
+#else
+	PINDESC(B, 15), // J
+#endif
+#ifdef HARDWARE_REV3
+	PINDESC(B, 16), // K
+#else
+	PINDESC(B, 14), // K
+#endif
+	PINDESC(B, 13), // L
+	PINDESC(B, 12), // M
+	PINDESC(B, 5),  // N
+	PINDESC(A, 4),  // O
+	PINDESC(B, 3),  // P
+	PINDESC(B, 4),  // Q
+	PINDESC(B, 2),  // R
+	PINDESC(B, 1),  // S
+#if defined(HARDWARE_REV3) || defined(LED_PIN_T_B6)
+	PINDESC(B, 6), // T
+#else
+	PINDESC(B, 23), // T
+#endif
+	PINDESC(B, 21), // U
+	PINDESC(B, 20), // V
+	PINDESC(B, 19), // W
+};
+
+void led_init()
+{
+	int i;
+
+	g_PinBanks.A.base = BA_PA;
+	g_PinBanks.B.base = BA_PB;
+	for (i = 0; i < LED_PINCOUNT; i++) {
+		led_pins[i].bank->bankpins_mask |= led_pins[i].pin_mask;
+	}
+}
+
+void leds_releaseall() {
+	for (int i=0; i<LED_PINCOUNT; i++)
+		gpio_pin_set(led_pins + i, FLOATING);
+	g_pindrive_strong = 0x00000000;
+	GPIO_APPLY_ALL();
+}
+
+//applies the calculated output and direction states to both banks
+static inline void led_apply_bank_states(uint32_t out_A, uint32_t dir_A, uint32_t out_B, uint32_t dir_B)
+{
+	gpio_bank_tristate(&g_PinBanks.A);
+	gpio_bank_tristate(&g_PinBanks.B);
+
+	g_PinBanks.A.out_val = (g_PinBanks.A.out_val & ~g_PinBanks.A.bankpins_mask) | out_A;
+	g_PinBanks.A.dir_val = (g_PinBanks.A.dir_val & ~g_PinBanks.A.bankpins_mask) | dir_A;
+	g_PinBanks.A.drv_val = (g_PinBanks.A.drv_val & ~g_PinBanks.A.bankpins_mask) | (g_pindrive_strong & dir_A);
+
+	g_PinBanks.B.out_val = (g_PinBanks.B.out_val & ~g_PinBanks.B.bankpins_mask) | out_B;
+	g_PinBanks.B.dir_val = (g_PinBanks.B.dir_val & ~g_PinBanks.B.bankpins_mask) | dir_B;
+	g_PinBanks.B.drv_val = (g_PinBanks.B.drv_val & ~g_PinBanks.B.bankpins_mask) | (g_pindrive_strong & dir_B);
+
+	gpio_bank_apply(&g_PinBanks.A);
+	gpio_bank_apply(&g_PinBanks.B);
+}
+
+static void led_write2dcol_raw(int dcol, uint32_t val)
+{
+	int on_count;
+	uint32_t out_A = 0, dir_A = 0;
+	uint32_t out_B = 0, dir_B = 0;
+
+	if (led_pins[dcol].bank == &g_PinBanks.A) {
+		dir_A |= led_pins[dcol].pin_mask;
+		out_A |= led_pins[dcol].pin_mask;
+	} else {
+		dir_B |= led_pins[dcol].pin_mask;
+		out_B |= led_pins[dcol].pin_mask;
+	}
+
+	on_count = 0;
+	for (int i=0; i<LED_PINCOUNT; i++) {
+		if (i == dcol) continue;
+		if (val & 0x01) {
+			on_count++;
+			if (led_pins[i].bank == &g_PinBanks.A) {
+				dir_A |= led_pins[i].pin_mask;
+			} else {
+				dir_B |= led_pins[i].pin_mask;
+			}
+		}
+		val >>= 1;
+	}
+
+	g_pindrive_strong = 0x00000000;
+	if (on_count > 5)
+		g_pindrive_strong = 0xFFFFFFFF;
+
+	led_apply_bank_states(out_A, dir_A, out_B, dir_B);
+}
+
+static uint32_t combine_cols(uint16_t col1_val, uint16_t col2_val)
+{
+	uint32_t dval = 0;
+	dval |= ((col1_val & 0x01) << (LED_ROWS*2));
+	dval |= ((col2_val & 0x01) << (LED_ROWS*2+1));
+	for (int i=0; i<LED_ROWS; i++) {
+		col1_val >>= 1;
+		col2_val >>= 1;
+
+		dval >>= 2;
+		dval |= ((col1_val & 0x01) << (LED_ROWS*2));
+		dval |= ((col2_val & 0x01) << (LED_ROWS*2+1));
+	}
+	return dval;
+}
+
+void led_write2dcol(int dcol, uint16_t col1_val, uint16_t col2_val)
+{
+	// first leds in first two columns are switched
+	if (dcol == 0) {
+		uint16_t b1 = col1_val & 0x01;
+		uint16_t b2 = col2_val & 0x01;
+		col1_val = (col1_val & 0xFFFE) | b2;
+		col2_val = (col2_val & 0xFFFE) | b1;
+	}
+	led_write2dcol_raw(dcol, combine_cols(col1_val, col2_val));
+}
+
+void led_write2row_raw(int row, int which_half, uint32_t val)
+{
+	int on_count;
+	uint32_t out_A = 0, dir_A = 0;
+	uint32_t out_B = 0, dir_B = 0;
+
+	row = row*2 + (which_half != 0);
+
+	if (led_pins[row].bank == &g_PinBanks.A) {
+		dir_A |= led_pins[row].pin_mask;
+	} else {
+		dir_B |= led_pins[row].pin_mask;
+	}
+
+	on_count = 0;
+	for (int i=0; i<LED_PINCOUNT; i++) {
+		if (i == row) continue;
+		if (val & 0x01) {
+			on_count++;
+			if (led_pins[i].bank == &g_PinBanks.A) {
+				dir_A |= led_pins[i].pin_mask;
+				out_A |= led_pins[i].pin_mask;
+			} else {
+				dir_B |= led_pins[i].pin_mask;
+				out_B |= led_pins[i].pin_mask;
+			}
+		}
+		val >>= 1;
+	}
+
+	g_pindrive_strong = 0x00000000;
+	if (on_count > 5)
+		g_pindrive_strong = 0xFFFFFFFF;
+
+	led_apply_bank_states(out_A, dir_A, out_B, dir_B);
+}
+
+/* Schneller Scan fuer den Timer-Interrupt: Die Registerwerte der naechsten
+ * Doppelspalte werden in den Dunkel-Ticks vorberechnet (led_prepare2dcol),
+ * im Leucht-Tick schreibt led_show() sie nur noch. Vorher wurde
+ * alles im Leucht-Tick aus dem Flash berechnet. Das frass bei 12 kHz einen
+ * schwankenden Teil der ca. 83 us Leuchtdauer: Flackern, ungleiche Helligkeit.
+ * Treiber: nur der Quell-Pin mit 20 mA, die Senken mit 5 mA. Das begrenzt
+ * den Strom je LED, die Helligkeit haengt kaum noch von der LED-Zahl ab. */
+void led_prepare2dcol(led_dcol_t *d, int dcol, uint16_t col1_val, uint16_t col2_val)
+{
+	uint32_t val, out[2] = {0}, dir[2] = {0}, drv[2] = {0};
+	int on_count = 0;
+
+	// first leds in first two columns are switched
+	if (dcol == 0) {
+		uint16_t b1 = col1_val & 0x01;
+		uint16_t b2 = col2_val & 0x01;
+		col1_val = (col1_val & 0xFFFE) | b2;
+		col2_val = (col2_val & 0xFFFE) | b1;
+	}
+	val = combine_cols(col1_val, col2_val);
+
+	int src = led_pins[dcol].bank == &g_PinBanks.B;
+	out[src] |= led_pins[dcol].pin_mask;
+	dir[src] |= led_pins[dcol].pin_mask;
+	drv[src] |= led_pins[dcol].pin_mask;
+
+	for (int i = 0; i < LED_PINCOUNT; i++) {
+		if (i == dcol) continue;
+		if (val & 0x01) {
+			on_count++;
+			dir[led_pins[i].bank == &g_PinBanks.B] |= led_pins[i].pin_mask;
+		}
+		val >>= 1;
+	}
+
+#ifdef DRVTEST
+	if (led_drvtest_mode == 1 && on_count > 5) { // alte Regel
+		drv[0] = dir[0];
+		drv[1] = dir[1];
+	} else if (led_drvtest_mode == 1 || led_drvtest_mode == 2) {
+		drv[0] = drv[1] = 0;
+	} else if (led_drvtest_mode == 3) {
+		drv[0] = dir[0];
+		drv[1] = dir[1];
+	}
+#endif
+	(void)on_count;
+
+	d->out_A = out[0]; d->dir_A = dir[0]; d->drv_A = drv[0];
+	d->out_B = out[1]; d->dir_B = dir[1]; d->drv_B = drv[1];
+}
+
+#define REG32(base, off) (*(volatile uint32_t *)((base) + (off)))
+
+void led_show(const led_dcol_t *d)
+{
+	uint32_t mA = g_PinBanks.A.bankpins_mask;
+	uint32_t mB = g_PinBanks.B.bankpins_mask;
+
+	REG32(BA_PA, GPIO_DIR) &= ~mA;
+	REG32(BA_PB, GPIO_DIR) &= ~mB;
+	REG32(BA_PA, GPIO_OUT) = (REG32(BA_PA, GPIO_OUT) & ~mA) | d->out_A;
+	REG32(BA_PB, GPIO_OUT) = (REG32(BA_PB, GPIO_OUT) & ~mB) | d->out_B;
+	REG32(BA_PA, GPIO_PD_DRV) = (REG32(BA_PA, GPIO_PD_DRV) & ~mA) | d->drv_A;
+	REG32(BA_PB, GPIO_PD_DRV) = (REG32(BA_PB, GPIO_PD_DRV) & ~mB) | d->drv_B;
+	REG32(BA_PA, GPIO_DIR) |= d->dir_A;
+	REG32(BA_PB, GPIO_DIR) |= d->dir_B;
+}
+
+void leds_off(void)
+{
+	uint32_t mA = g_PinBanks.A.bankpins_mask;
+	uint32_t mB = g_PinBanks.B.bankpins_mask;
+
+	REG32(BA_PA, GPIO_DIR) &= ~mA;
+	REG32(BA_PB, GPIO_DIR) &= ~mB;
+	// PD_DRV wirkt bei Eingaengen als Pull-down
+	REG32(BA_PA, GPIO_PD_DRV) &= ~mA;
+	REG32(BA_PB, GPIO_PD_DRV) &= ~mB;
+}

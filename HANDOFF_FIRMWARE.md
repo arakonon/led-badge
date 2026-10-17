@@ -1,0 +1,205 @@
+# Handoff: Open-Source-Firmware auf dem LED-Badge
+
+Stand: 17.10.2026, ca. 21:45. Für einen neuen Chat: diese Datei lesen, bei Bedarf auch `~/led-badge/README.md`.
+Nutzer spricht Deutsch. Commits ohne Claude als Co-Author (globale CLAUDE.md). `~/led-badge` ist kein Git-Repo,
+`~/led-badge/firmware` ist ein Git-Klon von upstream mit lokalen, nicht committeten Änderungen (`git diff`; die neuen
+Dateien `src/anim.c/.h` und `src/flashtest.c/.h` sind untracked, also nur in `git status` sichtbar).
+
+## Aktueller Stand
+- Die **Open-Source-Firmware** [fossasia/badgemagic-firmware](https://github.com/fossasia/badgemagic-firmware) läuft auf
+  dem Badge. Die **OEM-Firmware ist weg**, ein Backup war wegen des Leseschutzes nicht möglich (Nutzer hat zugestimmt)
+- Auf dem Badge (seit 17.10., 21:33): `~/led-badge/firmware/build/b1144c-ft/anim.bin` = Standard-Build plus
+  `-DFLASHTEST=1` (master `b2137f0` + 19 lokale Patches, s. u.), im Flash ab 0x30000 liegt Bad Apple (ANIM v1)
+- **Getestet und ok:** Splash, flimmerfreie Anzeige, Menü mit beiden Tasten, Spiele, BLE-Upload
+  (`~/led-badge/badge --ble "Hallo"`, vorher am Badge BT-PAIRING wählen), ANIMATION zeigt die Nachricht, OFF und
+  Aufwecken per KEY1, Ladebildschirm per Taste verlassbar
+- **Seit 17.10. abends behoben und getestet:** kein Flackern mehr im Menü, gleichmäßige Helligkeit (Patch 14),
+  Bitmaps normal (Patch 15), **Bootloader per KEY2 lang** (Patch 11, Bootloader laut USB-Log um 20:02 und 20:08 erreicht, beide Male
+  per KEY2 ohne C3 angefordert; der Nutzer hat das nicht ausdrücklich bestätigt, aber auch nicht widersprochen)
+- **USB geht im Normalbetrieb nicht** (Upstream-Bug #152, auch mit den offiziellen Builds; der Badge taucht gar nicht
+  am USB auf). Der Bootloader per USB funktioniert. Deshalb gehen gerade weder Badge Studio noch `badge` ohne `--ble`
+- BT-Symbol, das nach BT-PAIRING über dem Menü stehen blieb: trat einmal auf, laut Nutzer zuletzt nicht mehr
+
+## Nächste Schritte (Stand 17.10., 21:40; Ziel des Nutzers: so viele Frames wie möglich, z. B. Bad Apple komplett)
+Der Umbau ist beschlossen: Animationen im Code-Flash statt im RAM. Machbarkeit (Flash, BLE, Format, Player) ist
+gezeigt, alles läuft bisher nur als Test unter GAMES. Vorschlag für die Reihenfolge:
+1. Erledigt laut Nutzer: Die Animation übersteht Aus/Ein und einen Ausflug in den Bootloader. Noch offen: ein
+   Firmware-Update (wchisp löscht nur die nötigen Sektoren, sollte also klappen; beim nächsten Flashen GAMES → ANIM prüfen)
+2. **Eigentlicher Umbau:** Speicherbereich mit Inhaltsverzeichnis für mehrere Animationen, ANIMATION-Modus spielt
+   daraus. Upload-Protokoll mit Fortsetzen nach Abbruch und Prüfsumme. Altes Protokoll (Hersteller-App, Badge
+   Studio) bleibt, Texte/Bitmaps vom alten Weg werden beim Empfang ins neue Format umgewandelt, dann entfällt das
+   RAM-Problem samt Leck. FTEST/BLETEST danach aus dem Menü nehmen
+3. **Mac-Seite:** `badge.py`/`video.py`/Badge Studio auf das neue Protokoll (BLE, 15 ms anfordern, Flusskontrolle
+   über `canSendWriteWithoutResponse`), Tempo-Werte für die neue Firmware
+4. Optional: `TxNumEvent` > 1 testen (vielleicht mehr als 24 KB/s), LED-Interrupt in den RAM (kein Flackern beim
+   Flash-Schreiben), USB-Problem #152 (bräuchte USB-UART-Adapter an TX/RX, 921600 Baud)
+5. README um einen Abschnitt zur Open-Source-Firmware ergänzen (Flashen, Patches, Format, Grenzen)
+
+## Ergebnisse Schritt 1: Grenzen aus dem Code (17.10.2026, noch nicht am Badge gemessen)
+- **RAM:** Heap + Stack teilen sich `end` 0x2000927C bis `_eusrstack` 0x2000B800 = **9604 B**. `_sbrk` kommt aus libnosys
+  und prüft **keine Grenze**: `malloc` liefert nie NULL, der Heap wächst still in den Stack (Absturz oder Datenmüll
+  statt „malloc failed“). Der Stackbedarf ist unbekannt, deshalb ist der nutzbare Heap ungefähr 7–8 KB (Annahme)
+- **Speicherleck (upstream):** `bmlist_drop()` (`src/bmlist.c`) ruft `free(bm)` statt `bm_free(bm)` auf, die
+  Pixelpuffer bleiben liegen. `reload_bmlist()` läuft bei **jedem** Wechsel in ANIMATION. Jeder Aufruf verliert also
+  alle geladenen Bitmaps (16 B je 8 Spalten). Bei großen Nachrichten droht nach wenigen Menüwechseln ein Absturz
+- **RAM-Bedarf:** Angezeigt wird aus RAM: je Nachricht `bm_new` mit 2 B je Spalte (16 B je Byte-Spalte) + 36 B Struct,
+  dazu beim Laden kurzzeitig 11 B je Byte-Spalte. Der BLE-Upload puffert 64 + 11·N B (N = Summe der Byte-Spalten),
+  **während die alten Bitmaps noch im RAM liegen**. Grobe Schätzung ohne Leck: Upload ca. 27·N ≤ 7,5 KB → N ≈ 270
+  Byte-Spalten ≈ 49 Frames insgesamt (wenn alte und neue Nachrichten gleich groß sind). Nur die Anzeige: N ≈ 450
+- **Folgerung:** Den BLE-Empfang direkt in den DataFlash zu schreiben, hilft allein wenig. Der größere Posten ist die
+  Anzeige mit 16 B je Byte-Spalte. Für große Animationen müsste die Anzeige die Frames bei Bedarf aus dem DataFlash lesen
+- **Protokoll:** `sizes` werden mit vollen 16 Bit summiert, die 255-Spalten-Grenze der OEM-Firmware gilt hier nicht.
+  **ANIMATION nutzt 44 px breite Frames** (`LED_COLS`, `ani_animation()`), die OEM-Firmware 48 px. Die 48-px-Frames von
+  `badge.py` laufen hier also versetzt
+- **Tempo:** Takt = 200 ms − 25 ms · s (s = Tempo-Nibble 0..7 = `speed`−1 in `badge.py`). ANIMATION zeigt jedes Frame
+  5 Takte lang → 1000/875/750/625/500/375/250/125 ms je Frame für speed 1..8. FIXED: 44 Takte je Frame
+- **DataFlash:** Die Config (296 B) liegt bei **0x7ED7–0x7FFE**. Gelöscht wird in 256-B-Seiten, die Nachrichten müssen
+  also unter 0x7E00 bleiben (≤ 2926 Byte-Spalten, RAM ist viel enger). Verdacht (ungeprüft): `data_write_highscore()`
+  löscht die Seite 0x7F00–0x7FFF und damit den hinteren Teil der Config → CRC falsch → Fallback-Config
+
+## Ergebnis Machbarkeitstest Code-Flash (17.10.2026, am Badge gemessen)
+- 215 KB (2500 Frames, 54 Blöcke à 4 KB): **Löschen 951 ms** (max. 17 ms je Block), **Schreiben 2746 ms** (max. 8 ms je
+  704-B-Paket, ca. 78 KB/s), **Verify OK**, Rückgabecodes 0, kein Entsperren nötig (U0). Firmware-Ende 0x2CFD0
+- Während Löschen/Schreiben flackert die Anzeige deutlich (CPU steht bis 17 ms). Für den Nutzer okay
+- Wiedergabe aus dem Speicherabbild bei 10/25/50/100 FPS sauber, zählt bis 2500
+- wchisp löscht beim Firmware-Flashen nur die nötigen Sektoren (181 × 1 KB). Ein Animationsbereich ab 0x30000 dürfte
+  Firmware-Updates also überstehen (noch nicht geprüft)
+- Kapazität 0x30000–0x6FFFF = 256 KB: mit 88 B/Frame ca. 2970, gepackt (60,5 B) ca. 4300 Frames. Für Bad Apple
+  (ca. 5000+ Frames) braucht es Kompression. Engpass ist jetzt der BLE-Upload (Durchsatz noch unbekannt)
+
+## Ergebnis BLE-Durchsatztest (17.10.2026, am Badge gemessen, je 64 KB, alle CRCs OK)
+- 30 ms Intervall: 12–14 KB/s. **15 ms: 22,5–23,7 KB/s → 256 KB in ca. 11 s.** Mit oder ohne Flash-Schreiben gleich
+  schnell, der Flash bremst nicht. PHY ist von sich aus 2M, DLE-Anfrage ändert nichts (LL meldet ohnehin 251 B)
+- macOS nimmt 15 ms nur mit Min = Max = 15 ms an (12/24 wurde zu 30 ms)
+- Pro Verbindungsereignis kommen nur ca. 2–3 ms Funkzeit an: 1,45 Pakete à 239 B, 3 à 100 B, 6,2 à 20 B.
+  Ursache unklar (macOS-Ereignislänge oder `TxNumEvent = 1` am Badge, ungetestet)
+- **bleak hat bei Writes ohne Antwort keine Flusskontrolle:** macOS verwirft Pakete stillschweigend, wenn seine
+  Warteschlange voll ist. Lösung: vor jedem Paket `peripheral.canSendWriteWithoutResponse()` abfragen (im Skript)
+- **Im BLE-/TMOS-Kontext nichts lange blockieren:** CRC über 64 KB (ca. 0,1 s) im GATT-Callback trennte die Verbindung.
+  Flash-Löschen (17 ms) und -Schreiben je 256 B im Callback sind dagegen unkritisch
+
+## Ergebnis Animationsformat „ANIM v1“ (17.10.2026, am Badge getestet)
+- **Bad Apple komplett (6572 Frames, 30 FPS, 3:39 min, stretch) = 64.750 B** (9,9 B/Frame, 16 % von roh). Per BLE
+  (`--fast`) in 2,7 s hochgeladen, CRC OK. **Läuft flüssig, Tempo passt, Bild gut erkennbar** (Nutzer)
+- Verfahren je Frame das kürzeste aus: XOR zum vorigen Frame (Abstände Exp-Golomb), Lauflängen in Schlangenlinie,
+  Wiederholung. lzma als theoretischer Bestwert wäre nur ca. 10 % kleiner. Bei dieser Dichte passen ca. 26.000 Frames
+  (ca. 14 min bei 30 FPS) in 256 KB. crop statt stretch: gleich groß (64,6 KB)
+- Werkzeuge: `tools/codec_study.py` (Vergleich der Verfahren, Frames werden in `tools/.frames_*.pkl` zwischengespeichert),
+  `tools/anim_codec.py` (Video → .anim, prüft per Decoder), `anim/badapple_stretch.anim`. Upload:
+  `tools/ble_bulktest.py --fast --file anim/badapple_stretch.anim` (am Badge GAMES → BLETEST)
+- C-Decoder auf dem Mac gegen den Python-Decoder geprüft (identisch, inkl. Neustart am Ende):
+  `clang -I firmware/src <test>.c firmware/src/anim.c`
+- Übersteht Aus/Ein und den Bootloader (Nutzer). Firmware-Update noch nicht geprüft
+- Offen: Ein Upload brach einmal mittendrin mit „disconnected“ ab, der nächste lief sauber. Der echte Upload braucht
+  Fortsetzen nach Abbruch
+
+## Arbeitsablauf
+- **Bauen:**
+  ```
+  cd ~/led-badge/firmware && PATH=~/led-badge/tools/xpack-riscv-none-elf-gcc-15.2.0-1/bin:$PATH make -j8 \
+    PREFIX=riscv-none-elf- KEY_COUNT=2 BUILD_DIR=build/b1144c \
+    CPU="-march=rv32imac_zicsr_zifencei -mabi=ilp32 -msmall-data-limit=8 -DLED_PIN_T_B6=1 -DKEY1_ACTIVE_LOW=1" \
+    OPT="-Os -std=gnu17 -Wno-error=incompatible-pointer-types -Wno-error=int-conversion"
+  ```
+  Solange FTEST im Menü bleiben soll: `-DFLASHTEST=1` an `CPU` anhängen und `BUILD_DIR=build/b1144c-ft` nehmen.
+  Das Makefile linkt bei Änderungen an `Link.ld` nicht neu, dann vorher `build/b1144c/badgemagic-ch582.elf` löschen.
+  Dateien in `src/main.c` und im SDK haben CRLF-Zeilenenden, die bitte erhalten (Python mit `newline=''`)
+- **Flashen:** `~/led-badge/tools/isp_flash.sh <bin>` im Hintergrund starten. Das Skript wartet 5 min (Echtzeit) auf den
+  Bootloader (`4348:55e0`, PID 21984) und macht dann `config reset` + `flash`. Den Nutzer bitten, **KEY2 ca. 3 s zu
+  halten**, bis ein einzelnes Pixel leuchtet. Ob der Bootloader per KEY2 (und nicht per C3) kam, zeigt nur das Log
+  des Skripts (`USB: [21984 17224]`). Aussagen wie „geht“ ohne diesen Beleg nicht als bestätigt eintragen. Fallback, wenn die Firmware hängt: **KEY2 halten + C3 mit der Pinzette
+  kurz überbrücken** (C3 = kleines Bauteil zwischen IC1 und RESET-Taster, Foto: `~/led-badge/vorschau/c3_usb-c_upstream.png`).
+  **Immer nur ein Flash-Skript gleichzeitig** (`pgrep -fl "isp_flash|wchisp"`). wchisp hängt gern nach „Device reset“,
+  das Skript beendet es dann selbst. Läuft es ohne Bootloader in den Timeout, nicht von selbst neu starten, sondern
+  warten, bis der Nutzer „bereit“ sagt (zweimal passiert, weil er nicht am Badge war). Vor dem Flashen jeder neuen Variante kurz Bescheid geben; ein OK für weitere
+  Flashes der eigenen Builds liegt grundsätzlich vor
+- **EEPROM (DataFlash) nur lesen:** `~/led-badge/tools/isp_eeprom_dump.sh`. Layout: 0x0000 „wang“-Header (64 B) und
+  Bitmaps, Config am Ende (0x7ED7–0x7FFE, 296 B), Highscore 0x7FF8 (ab Patch 16 nicht mehr benutzt)
+- **Absturzanzeige:** Bei einem HardFault zeigt der Badge `C`=mcause und `P`=mepc an, KEY1 schaltet auf `T`=mtval und
+  `S`=sp um. Auflösen mit `riscv-none-elf-addr2line -e build/b1144c/badgemagic-ch582.elf <P>`
+- **Menü (2 Tasten):** KEY1 kurz = hoch, KEY2 kurz = runter, KEY1 lang (0,5 s) = auswählen, KEY2 lang (~1 s) = zurück,
+  KEY2 > 2 s = Bootloader. In ANIMATION: KEY2 kurz = nächste Nachricht. Test-Build: GAMES = SNAKE, FLAPPY, PONG,
+  FTEST (überschreibt 0x30000 ff., also auch Bad Apple!), BLETEST, ANIM
+- **Diagnose-Firmware Pin-Scanner:** zusätzlich `-DPINSCAN=1` bauen. Sie zeigt den freien Pin an, der sich ändert,
+  mit U/D für Pull-up/Pull-down
+
+## Lokale Patches in `~/led-badge/firmware` (alle über `git diff` sichtbar)
+1. `CH58x_common.h`: `__INTERRUPT` = `interrupt("machine")` statt `"WCH-Interrupt-fast"`. GCC 15 kennt das nicht und
+   würde das Attribut stillschweigend verwerfen. HPE bleibt per INTSYSCR=0x3 an, das ist unkritisch. Geprüft: IRQs enden mit `mret`
+2. `leddrv.c`: Option `LED_PIN_T_B6` (= Upstream-PR #193). B1144C braucht J/K wie Standard (PB15/PB14), T aber auf PB6,
+   denn PB23 ist der RESET-Pin. Standard-Build: Spalten 38–39 dunkel. REV3-Build: Spalten 18–21 dunkel
+3. `main.c`: TMR0 `/6` statt `/2` → ca. 136 Hz statt 45 Hz Bildrate (upstream flimmert sichtbar)
+4. `button.h/.c`, `power.c`: Option `KEY1_ACTIVE_LOW`. KEY1 = PA1, schaltet aber gegen GND (Pin-Scanner zeigte „A1 U“).
+   Upstream erwartet active-high mit Pull-down, deshalb ging KEY1 gar nicht
+5. `legacyctrl.c`: Upstream-PR #198 (BLE-Uploads bei SECURITY=aus wurden abgelehnt, #190)
+6. `Link.ld`: `.noinit` (BLE-`MEM_BUF`, 6 KB) explizit vor `end` gelegt. Der neue ld setzte die verwaiste Sektion hinter
+   `end`, also in den malloc-Heap. Folge: Absturz bei ANIMATION. Der MRS-Build legt `.noinit` vor `.bss`
+7. OFF (#203): Warten auf das Loslassen von KEY1 plus 50 ms vor `poweroff()`. In `poweroff()` vorgemerkte GPIO-IRQ-Flags
+   löschen. PA0-Ladestatus bleibt Weckquelle (Nutzerwunsch: Aufwachen beim Anstecken)
+8. `power.c`: `charging_status()` ruft nicht mehr `GPIOA_ModeCfg()` auf, PA0 wird einmal in `power_init()` konfiguriert.
+   Grund: Das Read-Modify-Write auf PA_DIR/PD_DRV im Hauptkontext kollidiert mit dem LED-Interrupt, dann glitchen
+   Port-A-Zeilen heller. **Regel: Port-A/B-Register nie im Hauptkontext per RMW ändern, solange TMR0 läuft**
+9. `main.c`: Ladebildschirm (`disp_charging`, „FOSSASIA badge magic“, erscheint beim Laden am USB) per Taste verlassbar
+10. `button.c/.h` + `main.c`: `btn_clear_pending()` vor dem Menüstart. Sonst wirkte das Loslassen von KEY1 nach dem
+    Aufwecken als „KEY1 kurz“ nach: Cursor springt von ANIMATION auf OFF, KEY1 lang wählt dann OFF
+11. `power.c/.h`: `reset_jump()` (KEY2 lang → Bootloader) macht die Sequenz des SDK-`HardFault_Handler` (`CH58x_sys.c`):
+    IRQs per `PFIC->IRER` aus, LEDs aus, `FLASH_ROM_SW_RESET()`, **`R16_INT32K_TUNE = 0xFFFF`**, dann Software-Reset.
+    **Nur mit dem INT32K-Schritt prüft der ROM-Bootloader nach dem Reset KEY2.** Ein reiner `SYS_ResetExecute()` und
+    ein Watchdog-Reset starten nur die Firmware neu (getestet). Upstream springt nach `0x00`. Der Startup-Code wirft
+    im User-Modus bei `csrw 0xbc0` eine Exception und landet so im SDK-Handler. Die eigene Absturzanzeige (Patch 12)
+    ersetzt diesen Handler, deshalb steht die Sequenz jetzt direkt in `reset_jump()`. Per USB bestätigt am 17.10., 20:02
+12. `main.c`: eigener `HardFault_Handler` mit Absturzanzeige (s. o.), KEY2 halten ruft dort `reset_jump()` auf
+13. `main.c`: Diagnose `PINSCAN` (nur mit `-DPINSCAN=1`)
+14. `leddrv.c/.h` + `main.c` (TMR0-ISR): **schneller LED-Scan.** Vorher berechnete der Interrupt die Pin-Werte im
+    Leucht-Tick aus dem Flash. Das fraß bei 12 kHz (ca. 83 µs je Tick) einen schwankenden Teil der Leuchtdauer, Folge:
+    Flackern und ungleiche Helligkeit. Jetzt berechnet `led_prepare2dcol()` die nächste Doppelspalte in Tick 3
+    (Dunkelphase) vor, `led_show()`/`leds_off()` schreiben im Leucht-Tick nur noch die Register (im Flash reicht das,
+    eine RAM-Variante per `__HIGH_CODE` war nicht nötig).
+    Treiber: nur der Quell-Pin der Doppelspalte mit 20 mA, die Senken mit 5 mA. Das war im Test die beste Variante.
+    Diagnose-Build mit `-DDRVTEST=1`: Im Menü schaltet KEY1 lang zwischen Treiber- und Timing-Varianten um (Ziffer
+    oben rechts, s. `leddrv.h`)
+15. RAM sparen: Schriften (`font.c/.h`, `font3x5.c/.h`) und Bitmaps (`src/res/*.xbm`, `xbm_t.bits`) sind `const`,
+    bleiben also im Flash statt in `.data`. Zusammen mit Patch 14 ca. 1,7 KB mehr Heap als vorher (`.data` 2848 → 1392 B).
+    Getestet: kein Flackern, Bitmaps normal
+
+16. `game.c`, `data.c/.h`: Highscore wird nicht mehr im DataFlash gespeichert, nur noch im RAM bis zum Ausschalten
+    (Nutzerwunsch). Grund: Das Löschen bei 0x7FF8 traf die 256-B-Seite mit dem Config-Ende. Gebaut am 17.10., **noch nicht geflasht**
+
+17. `flashtest.c/.h` + `main.c` (GAMES → FTEST, nur mit `-DFLASHTEST=1`): Machbarkeitstest Animationen im Code-Flash.
+    Löscht 0x30000–0x65FFF, schreibt 2500 Frames à 88 B (fb-Format), prüft sie und spielt sie direkt aus dem Flash ab
+    (10/25/50/100 FPS). Soll vorerst im Menü bleiben (Nutzerwunsch). Build-Verzeichnis `build/b1144c-ft`
+
+18. `flashtest.c`, `ble/setup.c/.h`, `ble/peripheral.c` + `main.c` (GAMES → BLETEST, nur mit `-DFLASHTEST=1`):
+    BLE-Durchsatztest. Eigener Dienst 0xF060/Kennwert 0xF061 (Protokoll im Kopf von `flashtest.c`), schreibt beim
+    Empfang direkt in den Flash ab 0x30000 (löscht 4-KB-Blöcke laufend mit), CRC32 am Ende im eigenen Task in
+    4-KB-Stücken. In dieser Variante `BLE_BUFF_LEN` 251 (MTU 247), `BLE_BUFF_NUM` 10, `BLE_MEMHEAP_SIZE` 8 KB.
+    Start-Flags: 1 = Flash, 2 = 15 ms anfordern (Min = Max = 12), 4 = 2M PHY, 8 = `LL_SetDataLength(251)`
+    (Funktion ist nicht im Header, Signatur per Disassemblierung). Mac-Seite: `~/led-badge/tools/ble_bulktest.py`
+
+19. `anim.c/.h` (neu) + `flashtest.c` + `main.c` (GAMES → ANIM, nur mit `-DFLASHTEST=1`): Decoder und Player für das
+    Format „ANIM v1“ (Beschreibung im Kopf von `tools/anim_codec.py`). Spielt ab 0x30000 aus dem Flash, Timing absolut
+    ab Startzeit (kein Wegdriften), am Ende von vorn. KEY1 kurz = Pause, KEY2 kurz = von vorn, KEY2 lang = Menü.
+    Nach BLETEST startet KEY1 lang die empfangene Animation. RAM: nur `anim_t` (ca. 120 B)
+
+**Wichtig:** Die Firmware läuft im RISC-V-**User-Modus** (Startup setzt MPP nicht). Privilegierte CSRs wie `mstatus` sind
+dort verboten (illegal instruction). Interrupts deshalb über `PFIC->IRER` abschalten
+
+## Hardware und Chip
+- Platine **`B1144C_260404`**: USB-C, 2 Tasten, RESET-Taster innen (nur Soft-Reset), Akku 280 mAh **fest verlötet**
+- **CH582M**, Bootloader BTVER 02.40, UID 84-AC-AF-64-7F-9C-B2-AD. Config-Register `…4f3f0f45`: Boot-Pin PB22, RESET-Pin aktiv,
+  Debug aus, Leseschutz an (`wchisp config reset` wirkt offenbar nicht, für das Flashen egal)
+- Pins: KEY1 = PA1 (active-low), KEY2 = PB22 (active-low, Boot-Pin), Ladestatus PA0 (low = lädt), Akku-ADC PA5,
+  LED-Charlieplexing siehe `src/leddrv.c` (Port A: PA4, PA10, PA11, PA12, PA15)
+- Werkzeuge: `~/led-badge/tools/wchisp-macos-arm64/wchisp` (v0.3.0), xPack-GCC 15.2.0 unter `~/led-badge/tools/`
+- Offizieller Build aus Branch `bin` (Mai 2026, `firmware/build/official-usbc/`): Display bleibt schwarz, nicht weiter untersucht
+- Relevante Upstream-Issues/PRs: #152 (kein USB), #190/#198 (BLE-Auth), #193 (T-Pin), #203/#204 (OFF), #117 (Laden/
+  Aufwecken), #65 (RESET-Taster ist nur Soft-Reset, ISP nur nach Power-on → C3-Trick)
+
+## Projekt-Kontext `~/led-badge`
+- Python-venv `.venv` (Python 3.14: hidapi, bleak, pillow). `uv`, Homebrew und ffmpeg sind installiert
+- `badge.py` (Header/Protokoll, USB/BLE senden, Tempo-Modell), `pong.py`, `video.py`, Badge Studio (`gui.py`, `gui/`,
+  Start per `Badge Studio.command`). Die Grenzen der OEM-Firmware stehen in der README (42 Frames/Nachricht,
+  8 Nachrichten, Takt 88 ms × 18/12/9/7/5/3/2/1)
+- Neu für die Open-Source-Firmware: `tools/ble_bulktest.py` (BLE-Upload/Messung, Gegenstück BLETEST),
+  `tools/anim_codec.py` (Video → .anim), `tools/codec_study.py` (Kompressionsvergleich), `anim/*.anim`,
+  Quellvideo `BadApple.mp4` (480×360, 30 FPS, 6572 Frames)

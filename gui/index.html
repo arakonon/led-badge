@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Badge Studio</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <canvas id="logo" width="36" height="36" aria-hidden="true"></canvas>
+    <div>
+      <h1>Badge Studio</h1>
+      <p class="sub">Video → 11×44 LED-Badge</p>
+    </div>
+  </div>
+  <div class="filebar">
+    <select id="videoSelect" title="Videos und GIFs aus Downloads"></select>
+    <input id="pathInput" type="text" placeholder="…oder Pfad zu einer Datei" spellcheck="false">
+    <button id="loadBtn" class="btn">Laden</button>
+  </div>
+</header>
+
+<main id="app" class="grid">
+ <div class="col">
+  <!-- Quelle -->
+  <section class="card source">
+    <div class="card-head">
+      <h2>Quelle</h2>
+      <span id="srcInfo" class="muted"></span>
+    </div>
+    <div class="stage" id="stage">
+      <canvas id="srcCanvas"></canvas>
+      <div id="loading" class="loading hidden"><div class="spinner"></div><span>Video wird vorbereitet …</span></div>
+      <div id="empty" class="empty">Video oben auswählen und „Laden“ drücken</div>
+    </div>
+    <p class="hint" id="stageHint">Ziehen = Ausschnitt verschieben · Mausrad = Zoom</p>
+  </section>
+
+  <!-- Zeitleiste + Badge folgen unten in derselben Spalte -->
+  <!-- Zeitleiste -->
+  <section class="card timeline">
+    <div class="card-head">
+      <h2>Zeitleiste</h2>
+      <div class="range-inputs">
+        <label>Start <input id="startIn" type="text" spellcheck="false"></label>
+        <label>Ende <input id="endIn" type="text" spellcheck="false"></label>
+        <button id="fullRangeBtn" class="btn ghost small">Ganzes Video</button>
+      </div>
+    </div>
+    <canvas id="tlCanvas" height="64"></canvas>
+    <p class="hint">Griffe ziehen = Bereich · Klick = Position · Striche = übernommene Bilder</p>
+  </section>
+
+  <!-- Badge-Vorschau -->
+  <section class="card badge">
+    <div class="card-head">
+      <h2>Badge-Vorschau</h2>
+      <span class="muted">läuft im echten Badge-Tempo</span>
+    </div>
+    <div class="bezel"><canvas id="ledCanvas"></canvas></div>
+    <div class="transport">
+      <button id="prevBtn" class="btn ghost icon" title="Bild zurück">⏮</button>
+      <button id="playBtn" class="btn icon" title="Abspielen/Pause">⏸</button>
+      <button id="nextBtn" class="btn ghost icon" title="Bild vor">⏭</button>
+      <input type="range" id="frameSlider" min="0" max="0" step="1">
+      <span id="frameLabel" class="mono"></span>
+    </div>
+  </section>
+ </div>
+ <div class="col">
+  <!-- Einstellungen -->
+  <section class="card settings">
+    <div class="card-head"><h2>Einstellungen</h2></div>
+
+    <div class="group">
+      <label class="glabel">Darstellung</label>
+      <div class="seg" id="fitSeg">
+        <button data-v="crop">Ausschnitt</button>
+        <button data-v="stretch">Strecken</button>
+        <button data-v="letterbox">Ganz</button>
+      </div>
+      <div class="row" data-show="crop">
+        <span>Höhe</span><input type="range" id="cropY" min="0" max="1" step="0.005"><output id="cropYOut"></output>
+      </div>
+      <div class="row" data-show="crop">
+        <span>Seite</span><input type="range" id="cropX" min="0" max="1" step="0.005"><output id="cropXOut"></output>
+      </div>
+      <div class="row" data-show="crop">
+        <span>Zoom</span><input type="range" id="zoom" min="1" max="4" step="0.05"><output id="zoomOut"></output>
+      </div>
+    </div>
+
+    <div class="group">
+      <label class="glabel">Bild</label>
+      <div class="row">
+        <span title="Ab welcher Helligkeit eine LED leuchtet">Schwelle</span><input type="range" id="threshold" min="1" max="255" step="1"><output id="thresholdOut"></output>
+      </div>
+      <canvas id="histCanvas" class="hist" width="300" height="40"></canvas>
+      <p class="hint">Pixel heller als die Schwelle → LED an. Balken = wie oft jede Helligkeit vorkommt
+        (links schwarz, rechts weiß); farbige Balken leuchten.</p>
+      <div class="thrstrip" id="thrStrip" title="Aktuelles Bild bei verschiedenen Schwellen – Klick übernimmt"></div>
+      <div class="toggles">
+        <label class="tgl"><input type="checkbox" id="invert"><span>Invertieren</span></label>
+        <label class="tgl"><input type="checkbox" id="dither"><span>Dithering</span></label>
+      </div>
+    </div>
+
+    <div class="group">
+      <label class="glabel">Zeit</label>
+      <div class="seg" id="modeSeg">
+        <button data-v="realtime" title="Ganzer Bereich, läuft so lange wie das Original">Echtzeit</button>
+        <button data-v="all" title="Ganzer Bereich, möglichst flüssig (Zeitraffer)">Alles</button>
+        <button data-v="every" title="Nur jedes N-te Bild des Videos behalten">Jedes N-te</button>
+        <button data-v="smooth" title="Flüssig, Bereich wird gekürzt">Flüssig</button>
+      </div>
+      <div class="row" data-mode="every">
+        <span>N</span><input type="range" id="everyN" min="1" max="60" step="1"><output id="everyNOut"></output>
+      </div>
+      <p class="hint" id="everyHint" data-mode="every"></p>
+      <div class="row">
+        <span>Tempo</span>
+        <select id="speedSel"></select>
+      </div>
+    </div>
+
+    <div class="group">
+      <label class="glabel">Badge</label>
+      <div class="row">
+        <span>LED-Farbe</span>
+        <div class="swatches" id="colorSw">
+          <button data-v="red" style="--c:#ff3b30" title="Rot"></button>
+          <button data-v="green" style="--c:#30d158" title="Grün"></button>
+          <button data-v="blue" style="--c:#3a8bff" title="Blau"></button>
+          <button data-v="white" style="--c:#f2f2f2" title="Weiß"></button>
+        </div>
+      </div>
+      <div class="row">
+        <span>Helligkeit</span>
+        <div class="seg small" id="brightSeg">
+          <button data-v="25">25%</button><button data-v="50">50%</button><button data-v="75">75%</button><button data-v="100">100%</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Info + Senden -->
+  <section class="card info">
+    <div class="stats" id="stats"></div>
+    <div class="mem">
+      <div class="mem-head"><span>Speicher</span><span id="memLabel" class="mono"></span></div>
+      <div class="membar" id="membar"></div>
+    </div>
+    <div id="warn" class="warn hidden"></div>
+    <div class="send">
+      <button id="sendUsb" class="btn primary">Per USB senden</button>
+      <button id="sendBle" class="btn">Per Bluetooth senden</button>
+    </div>
+    <div class="progress hidden" id="progressWrap"><div id="progressBar"></div></div>
+    <p id="sendMsg" class="sendmsg"></p>
+  </section>
+ </div>
+</main>
+
+<script src="app.js"></script>
+</body>
+</html>

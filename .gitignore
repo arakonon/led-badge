@@ -1,0 +1,18 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# lokale Caches und Zwischenstände
+.cache/
+tools/.frames_*.pkl
+.DS_Store
+
+# fremder Klon, Werkzeuge (groß, lokal installiert)
+upstream/
+tools/xpack-riscv-none-elf-gcc-*/
+tools/wchisp-macos-arm64/
+
+# Firmware-Builds und Logs
+firmware/build/
+firmware/*.log
