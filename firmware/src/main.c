@@ -76,6 +76,7 @@ static const char *menu_labels[] = {
 #define STOPWATCH_TICK  	(1 << 6)
 #define BLE_OFF_DONE 		(1 << 7)
 #define SOURCE_TICK         (1 << 8)
+#define LIST_TICK           (1 << 9)
 
 typedef enum {
     SW_STOPPED,
@@ -104,6 +105,9 @@ static void enter_security_submenu();
 static void enter_settings_submenu();
 static void bt_pairing_bypass();
 static void source_step();
+static void enter_animation(void);
+static void enter_anim_list(void);
+static void list_step(void);
 
 void play_splash(xbm_t *xbm, int col, int row, int spT)
 {
@@ -158,6 +162,11 @@ static uint16_t common_tasks(tmosTaskID task_id, uint16_t events)
 		return events ^ SOURCE_TICK;
 	}
 
+	if (events & LIST_TICK) {
+		list_step();
+		return events ^ LIST_TICK;
+	}
+
 	if (events & BLE_OFF_DONE) {
 		ble_disable_advertise();
 		return_to_menu();
@@ -204,10 +213,12 @@ static void start_ble_animation()
 	tmos_start_reload_task(common_taskid, BLE_NEXT_STEP, 500000 / 625);
 }
 
+static int play_item = -1; // ANIMATION: -1 = alle, sonst nur dieser Eintrag
+
 static void start_normal_animation()
 {
 	tmos_stop_task(common_taskid, BLE_NEXT_STEP);
-	player_start(fb);
+	player_start(fb, play_item);
 }
 
 static void resume_from_streaming()
@@ -225,6 +236,7 @@ static void stop_all_animation()
 	tmos_stop_task(common_taskid, UPLOAD_TICK);
 	tmos_stop_task(common_taskid, BLE_NEXT_STEP);
 	tmos_stop_task(common_taskid, SOURCE_TICK);
+	tmos_stop_task(common_taskid, LIST_TICK);
 	memset(fb, 0, sizeof(fb));
 }
 
@@ -371,8 +383,7 @@ static void menu_select(){
 #endif
     switch (menu_cursor) {
         case MENU_IDX_ANIMATION:
-            mode = NORMAL;
-            mode_setup_normal();
+            enter_animation();
             break;
         case MENU_IDX_BLE:
 			mode = DOWNLOAD;
@@ -816,6 +827,132 @@ static void enter_games_submenu(void)
     disp_games_submenu();
 }
 
+/* ANIMATION mit mehreren Eintraegen: Auswahl ALL (alle nacheinander) oder
+ * einer allein in Schleife. Namen aus dem Inhaltsverzeichnis, ohne Namen
+ * "ANIM n". Ist der Name unter dem Cursor zu lang, laeuft er hin und her.
+ * KEY1 lang = abspielen, KEY2 lang zurueck */
+#define LIST_COLS   (LED_COLS - 4) // rechts vom Cursor
+#define LIST_PAUSE  8              // Takte Stillstand an den Enden
+static int list_sel;  // 0 = ALL, k = Eintrag k - 1
+static int list_count;
+static int list_pos;  // Takt des Lauftexts
+
+static int list_label(int k, char *buf)
+{
+    if (k == 0) {
+        strcpy(buf, "ALL");
+        return 3;
+    }
+    int n = store_name(k - 1, buf);
+    if (!n) {
+        memcpy(buf, "ANIM ", 5);
+        n = 5;
+        if (k >= 10)
+            buf[n++] = '0' + k / 10;
+        buf[n++] = '0' + k % 10;
+        buf[n] = 0;
+    }
+    return n;
+}
+
+// so viele Pixel ist der Name unter dem Cursor zu breit
+static int list_over(void)
+{
+    char s[STORE_NAME_LEN + 1];
+    return list_label(list_sel, s) * 4 - 1 - LIST_COLS;
+}
+
+static void disp_anim_list(void)
+{
+    char s[STORE_NAME_LEN + 1];
+    int item0 = list_sel / 2 * 2;
+
+    memset(fb, 0, sizeof(fb));
+    fb_putchar_small('>', 0, list_sel == item0 ? 0 : 6);
+    for (int r = 0; r < 2 && item0 + r < list_count; r++) {
+        int n = list_label(item0 + r, s), shift = 0;
+        if (item0 + r == list_sel) {
+            int over = n * 4 - 1 - LIST_COLS;
+            shift = list_pos - LIST_PAUSE;
+            if (shift > over)
+                shift = over;
+            if (shift < 0)
+                shift = 0;
+        }
+        for (int x = 0; x < LIST_COLS; x++) {
+            int p = x + shift;
+            if (p / 4 >= n)
+                break;
+            fb[4 + x] |= font3x5[s[p / 4] - ' '][p % 4] << (r * 6);
+        }
+    }
+}
+
+static void list_step(void)
+{
+    int over = list_over();
+    if (over <= 0)
+        return;
+    if (++list_pos > over + 2 * LIST_PAUSE)
+        list_pos = 0;
+    disp_anim_list();
+}
+
+static void list_moved(void)
+{
+    list_pos = 0;
+    disp_anim_list();
+}
+
+static void anim_list_select(void)
+{
+    stop_all_animation(); // auch LIST_TICK, sonst malt die Auswahl weiter
+    play_item = list_sel - 1;
+    mode = NORMAL;
+    mode_setup_normal();
+}
+
+static void enter_anim_list(void)
+{
+    stop_all_animation();
+    mode = MENU;
+    list_count = store_count() + 1;
+    if (list_sel >= list_count)
+        list_sel = 0;
+    list_pos = 0;
+    nav_bind(&list_sel, list_count, list_moved);
+#if HW_KEY_COUNT == 4
+    auxbtn_onOnePress(KEY3, anim_list_select);
+    auxbtn_onOnePress(KEY4, return_to_menu);
+#else
+    btn_onLongPress(KEY1, anim_list_select);
+    btn_onLongPress(KEY2, return_to_menu);
+#endif
+    disp_anim_list();
+    tmos_start_reload_task(common_taskid, LIST_TICK, 100000 / 625);
+}
+
+// Nur eine Animation (oder keine, gerade beschaeftigt): gleich abspielen
+static void enter_animation(void)
+{
+    if (store_count() > 1) {
+        enter_anim_list();
+        return;
+    }
+    play_item = -1;
+    mode = NORMAL;
+    mode_setup_normal();
+}
+
+// KEY2 lang beim Abspielen: zurueck in die Auswahl, falls es eine gibt
+static void anim_back(void)
+{
+    if (store_count() > 1)
+        enter_anim_list();
+    else
+        return_to_menu();
+}
+
 void return_to_menu()
 {
     stop_all_animation();
@@ -941,7 +1078,11 @@ static void mode_setup_normal()
 	btn_onOnePress(KEY1, player_pause);
 	btn_onOnePress(KEY2, player_next);
 	btn_onLongPress(KEY1, NULL);
-	btn_onLongPress(KEY2, return_to_menu);
+	btn_onLongPress(KEY2, anim_back);
+#if HW_KEY_COUNT == 4
+	auxbtn_onOnePress(KEY3, NULL);
+	auxbtn_onOnePress(KEY4, anim_back);
+#endif
 	start_normal_animation();
 }
 

@@ -657,7 +657,9 @@ tl.addEventListener('pointerleave', () => { if (!tlDrag) { hoverIdx = null; dirt
 
 // ------------------------------------------------------------------ Infos
 function memOs() {
+  if (!TARGET) return memList();
   const cap = capacity(), pct = 100 * R.bytes / cap;
+  $('memLabel').style.color = '';
   $('memLabel').textContent = fmtSize(R.bytes) + ' / ' + de(cap / 1024, 0) + ' KB · ' + de(R.bytes / Math.max(1, R.count)) + ' B/Bild';
   $('membar').style.gridTemplateColumns = '1fr';
   $('membar').innerHTML = '<div><i style="width:' + clamp(pct, 0, 100) + '%' + (pct > 100 ? ';background:#ff453a' : '') + '"></i></div>';
@@ -703,6 +705,7 @@ function renderStaticOs() {
 
 function renderStatic() {
   if (!R) return;
+  $('nameIn').placeholder = 'Name: ' + suggestName();
   $('warn').textContent = R.warn; $('warn').classList.toggle('hidden', !R.warn);
   $('frameSlider').max = Math.max(0, R.count - 1);
   if (S.src !== 'video') {
@@ -788,8 +791,11 @@ function syncControls() {
   document.querySelectorAll('[data-src]').forEach((el) => el.classList.toggle('hidden', el.dataset.src !== S.src));
   $('targetSeg').querySelectorAll('button').forEach((b) => b.classList.toggle('on', +b.dataset.v === TARGET));
   $('clearBle').classList.toggle('hidden', !TARGET);
+  $('playlist').classList.toggle('hidden', !!TARGET);
+  $('forceBle').classList.add('hidden');
+  renderSendBtn();
   $('targetHint').textContent = [
-    'Ersetzt alle Animationen im Speicher (ANIMATION im Menü).',
+    'Animationen sammeln sich in der Liste unten, „Liste senden“ ersetzt damit den ganzen Animationsspeicher.',
     'Läuft beim Einschalten einmal durch, ein Tastendruck überspringt es. Ein einzelnes Bild steht ' +
       de(BOOT_STILL_S) + ' s.',
     'Läuft in Schleife, wenn der Badge am USB-Kabel eingeschaltet wird. Nutzbar sind die rechten ' +
@@ -855,7 +861,7 @@ function initControls() {
   $('colorSw').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
     S.color = b.dataset.v; syncControls(); makeSprites(); persist(); store.set('color', S.color); drawHist(); dirty = true; drawLogo();
-    drawEditor(); renderFrames();
+    drawEditor(); renderFrames(); renderPlaylist();
   });
   for (const [id, key] of [['startIn', 'start'], ['endIn', 'end']]) {
     $(id).addEventListener('change', () => {
@@ -878,7 +884,9 @@ function initControls() {
     if (e.code === 'ArrowLeft') step(-1);
     if (e.code === 'ArrowRight') step(1);
   });
-  $('sendBle').addEventListener('click', send);
+  $('sendBle').addEventListener('click', () => send(false));
+  $('forceBle').addEventListener('click', () => send(true));
+  initPlaylist();
   $('clearBle').addEventListener('click', clearSprite);
   $('targetSeg').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
@@ -1093,14 +1101,27 @@ async function loadList() {
 function showMsg(text, cls = '') { const m = $('sendMsg'); m.textContent = text; m.className = 'sendmsg ' + cls; }
 // Startbild aus einem einzelnen Bild: so lange steht es beim Einschalten
 const BOOT_STILL_S = 1.5;
-async function send() {
-  if (!R || !R.count) return;
-  if (R.bytes > capacity()) { showMsg(R.warn, 'err'); return; }
+// Die Bilder der aktuellen Animation für den Server
+function framesPayload() {
   let bin = '';
   const chunk = 0x8000;
   for (let i = 0; i < R.frames.length; i += chunk) bin += String.fromCharCode.apply(null, R.frames.subarray(i, i + chunk));
   const frameDur = TARGET === 1 && R.count === 1 ? BOOT_STILL_S : R.frameDur;
-  await runBadgeJob('/api/send', { frames: btoa(bin), frame_us: Math.round(frameDur * 1e6), target: TARGET });
+  return { frames: btoa(bin), frame_us: Math.round(frameDur * 1e6) };
+}
+// Animationsspeicher: die Liste senden (force = auch fremden Inhalt ersetzen), sonst die aktuelle Animation
+async function send(force) {
+  $('forceBle').classList.add('hidden');
+  if (!TARGET) {
+    if (!PL.items.length) { showMsg('Die Liste ist leer: erst eine Animation mit „+ Zur Liste“ hinzufügen.', 'err'); return; }
+    const st = await runBadgeJob('/api/send', { target: 0, force });
+    if (st && st.state === 'conflict') $('forceBle').classList.remove('hidden');
+    loadPlaylist();
+    return;
+  }
+  if (!R || !R.count) return;
+  if (R.bytes > capacity()) { showMsg(R.warn, 'err'); return; }
+  await runBadgeJob('/api/send', { ...framesPayload(), target: TARGET });
 }
 async function clearSprite() {
   await runBadgeJob('/api/clear', { target: TARGET });
@@ -1118,14 +1139,112 @@ async function runBadgeJob(path, body) {
       if (st.total) $('progressBar').style.width = (100 * st.sent / st.total) + '%';
       if (st.state === 'sending') { if (st.message) showMsg(st.message + (st.total ? ' ' + Math.round(100 * st.sent / st.total) + ' %' : '')); continue; }
       showMsg(st.message, st.state === 'done' ? 'ok' : 'err');
-      break;
+      return st;
     }
   } catch (err) {
     showMsg(err.message, 'err');
   } finally {
     $('sendBle').disabled = $('clearBle').disabled = false;
+    renderSendBtn();
     setTimeout(() => $('progressWrap').classList.add('hidden'), 1500);
   }
+  return null;
+}
+
+// ------------------------------------------------------------------ Liste für den Animationsspeicher
+// Liegt beim Server (.cache/badge_list.json), geht als Ganzes per „Liste senden“ an den Badge
+let PL = { items: [], bytes: 0, synced: false };
+function suggestName() {   // höchstens 16 Zeichen wie am Badge (Umlaute macht der Server zu ae, ...)
+  let s = 'Zeichnung';
+  if (S.src === 'video') s = V ? V.name.replace(/\.[^.]+$/, '') : 'Video';
+  if (S.src === 'text') s = T.text.replace(/:[a-z0-9_-]+:/gi, ' ').replace(/\s+/g, ' ').trim() || 'Text';
+  return s.slice(0, 16).trim();
+}
+function renderSendBtn() {
+  if (TARGET) { $('sendBle').textContent = 'Per Bluetooth senden'; return; }
+  const n = PL.items.length;
+  $('sendBle').textContent = n ? 'Liste senden (' + n + ')' : 'Liste senden';
+  if (!$('progressWrap').classList.contains('hidden')) return;   // läuft gerade
+  $('sendBle').disabled = !n;
+}
+function memList() {
+  const cap = capacity(), list = PL.bytes, add = R ? R.bytes : 0, over = list + add > cap;
+  $('memLabel').textContent = 'Liste ' + fmtSize(list) + (add ? ' + diese ' + fmtSize(add) : '') + ' / ' + de(cap / 1024, 0) + ' KB';
+  $('memLabel').style.color = over ? 'var(--err)' : '';
+  $('membar').style.gridTemplateColumns = '1fr';
+  $('membar').innerHTML = '<div style="display:flex"><i style="width:' + clamp(100 * list / cap, 0, 100) + '%"></i>' +
+    '<i style="width:' + clamp(100 * add / cap, 0, 100) + '%;opacity:.35' + (over ? ';background:#ff453a' : '') + '"></i></div>';
+}
+function drawThumb(c, cols) {
+  const g = c.getContext('2d');
+  g.fillStyle = '#050505'; g.fillRect(0, 0, 44, 11);
+  g.fillStyle = LED_COLORS[S.color];
+  cols.forEach((v, x) => { for (let y = 0; y < 11; y++) if (v >> y & 1) g.fillRect(x, y, 1, 1); });
+}
+const escAttr = (t) => String(t).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+function renderPlaylist() {
+  const ol = $('plItems'), n = PL.items.length;
+  ol.innerHTML = PL.items.map((it, k) => {
+    const dur = it.frames * it.frame_us / 1e6;
+    return '<li data-k="' + k + '"><canvas class="pl-thumb" width="44" height="11"></canvas>' +
+      '<input class="pl-name" type="text" maxlength="16" spellcheck="false" value="' + escAttr(it.name) +
+        '" placeholder="ANIM ' + (k + 1) + '" title="Name im Menü des Badges">' +
+      '<label class="pl-rep" title="So oft hintereinander bei ALL">×<input type="number" min="1" max="999" value="' + it.repeat + '"></label>' +
+      '<span class="pl-meta">' + it.frames + (it.frames === 1 ? ' Bild' : ' Bilder · ' + fmtTime(dur)) + ' · ' + fmtSize(it.bytes) + '</span>' +
+      '<div class="pl-btns">' +
+        '<button class="btn ghost" data-act="replace" title="Durch die aktuelle Animation ersetzen (Name und ×N bleiben)">Ersetzen</button>' +
+        '<button class="btn ghost" data-act="up" title="Nach oben"' + (k ? '' : ' disabled') + '>↑</button>' +
+        '<button class="btn ghost" data-act="down" title="Nach unten"' + (k < n - 1 ? '' : ' disabled') + '>↓</button>' +
+        '<button class="btn ghost" data-act="del" title="Aus der Liste entfernen">✕</button>' +
+      '</div></li>';
+  }).join('');
+  ol.querySelectorAll('canvas').forEach((c, k) => drawThumb(c, PL.items[k].thumb));
+  $('plInfo').textContent = n ? n + (n === 1 ? ' Animation · ' : ' Animationen · ') + fmtSize(PL.bytes) + ' · ' +
+    (PL.synced ? 'so auf dem Badge' : 'noch nicht gesendet') : '';
+  renderSendBtn();
+  if (R && !TARGET) memList();
+}
+function setPlaylist(p) { PL = p; renderPlaylist(); }
+async function loadPlaylist() {
+  try { setPlaylist(await api('/api/list')); } catch (err) { showMsg('Liste: ' + err.message, 'err'); }
+}
+async function editPlaylist(items) {
+  try { setPlaylist(await api('/api/list/edit', { items: items.map(({ id, name, repeat }) => ({ id, name, repeat })) })); } catch (err) { showMsg(err.message, 'err'); loadPlaylist(); }
+}
+async function addToList(replace) {
+  if (!R || !R.count) return;
+  $('addBtn').disabled = true;
+  showMsg('Kodiere …');
+  try {
+    const name = $('nameIn').value.trim() || (replace ? '' : suggestName());
+    setPlaylist(await api('/api/list/add', { ...framesPayload(), name, replace }));
+    $('nameIn').value = '';
+    showMsg(replace ? 'Eintrag ersetzt. Zum Übertragen „Liste senden“.' : 'Zur Liste hinzugefügt. Zum Übertragen „Liste senden“.', 'ok');
+  } catch (err) {
+    showMsg(err.message, 'err');
+  } finally {
+    $('addBtn').disabled = false;
+  }
+}
+function initPlaylist() {
+  $('addBtn').addEventListener('click', () => addToList(null));
+  $('nameIn').addEventListener('keydown', (e) => { if (e.key === 'Enter') addToList(null); });
+  $('plItems').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-act]'); if (!b) return;
+    const k = +b.closest('li').dataset.k, items = PL.items.slice();
+    if (b.dataset.act === 'replace') return addToList(items[k].id);
+    if (b.dataset.act === 'del') items.splice(k, 1);
+    if (b.dataset.act === 'up' && k > 0) [items[k - 1], items[k]] = [items[k], items[k - 1]];
+    if (b.dataset.act === 'down' && k < items.length - 1) [items[k + 1], items[k]] = [items[k], items[k + 1]];
+    editPlaylist(items);
+  });
+  $('plItems').addEventListener('change', (e) => {
+    const li = e.target.closest('li'); if (!li) return;
+    const k = +li.dataset.k, items = PL.items.map((it) => ({ ...it }));
+    if (e.target.matches('.pl-name')) items[k].name = e.target.value;
+    else items[k].repeat = clamp(parseInt(e.target.value, 10) || 1, 1, 999);
+    editPlaylist(items);
+  });
 }
 
 // ------------------------------------------------------------------ Logo (kleines LED-Raster)
@@ -1153,6 +1272,7 @@ async function main() {
   }).catch(() => {});
   setInterval(() => fetch('/api/ping', { method: 'POST' }).catch(() => {}), 5000);
   fetch('/api/ping', { method: 'POST' }).catch(() => {});
+  loadPlaylist();
   const list = await loadList();
   const last = store.get('last');
   if (S.src === 'video' && last && list.some((v) => v.path === last)) loadVideo(last);

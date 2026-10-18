@@ -11,8 +11,11 @@ neue Dateien `/* Neu fuer led-badge, Apache-2.0 wie die uebrige Firmware (siehe 
 
 - Zwei Badges: Platine `B1144C_260404` (KEY1 gegen GND) und `B1144C_250901` (KEY1 gegen VCC). Auf beiden
   `firmware/build/b1144c/badgemagic-ch582.bin` (Standard-Build, ohne FLASHTEST), am Badge bestätigt inkl. KEYS
-  und vieler Aus/An-Runden. Patches 1–39 (identisch mit `release/badgemagic-b1144c.bin`) bisher nur auf dem
-  zuletzt angesteckten Badge, das andere hat noch 1–38. Im Speicher Testinhalte (u. a. Bad Apple)
+  und vieler Aus/An-Runden. Patches 1–41 (identisch mit `release/badgemagic-b1144c.bin`) bisher nur auf dem
+  zuletzt angesteckten Badge, am Badge bestätigt (Auswahl unter ANIMATION, Lauftext, Senden der Liste aus
+  Badge Studio); das andere hat noch 1–38. Im Speicher eine Liste aus Badge Studio (u. a. Bad Apple)
+- Paket-Version 2 (Namen) können erst Firmwares ab Patch 41, alle Werkzeuge schreiben nur noch Version 2
+  (vom Nutzer so gewollt, keine Versionsprüfung in Badge Studio)
 - Offen/bewusst nicht weiter verfolgt: USB im Normalbetrieb (#152, bräuchte einen USB-UART-Adapter)
 - Upstream-PR fossasia/badgemagic-firmware#205 „Build with mainline GCC“ (18.10.2026, von arakonon, Commits mit
   noreply-Adresse). Lokaler Klon: `~/Desktop/Programmier Stuff/RandomRepos/badgemagic-firmware-pr`, Remote `fork` = arakonon/badgemagic-firmware.

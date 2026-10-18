@@ -169,3 +169,24 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 .targetrow .glabel { margin: 0; }
 .targetrow .seg { flex: 1; }
 #targetHint { margin: 0 0 14px; }
+
+/* Liste für den Animationsspeicher */
+.playlist { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+.pl-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-bottom: 8px; }
+.pl-head .glabel { margin: 0; }
+.pl-add { display: flex; gap: 8px; }
+.pl-add input { flex: 1; min-width: 0; }
+.pl-items { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.pl-items:empty::before { content: "Noch leer: oben eine Animation einstellen und „+ Zur Liste“ drücken.";
+  color: var(--muted); font-size: 12px; }
+.pl-items li { display: grid; grid-template-columns: 88px minmax(0, 1fr) auto; gap: 4px 10px; align-items: center;
+  background: var(--bg2); border: 1px solid var(--line); border-radius: 10px; padding: 7px 9px; }
+.pl-thumb { width: 88px; height: 22px; border-radius: 3px; image-rendering: pixelated; background: #050505;
+  grid-row: span 2; }
+.pl-name { width: 100%; padding: 4px 7px !important; font-family: "SF Mono", ui-monospace, Menlo, monospace !important; }
+.pl-meta { font-size: 11px; color: var(--muted); grid-column: 2; }
+.pl-rep { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); }
+.pl-rep input { width: 52px; background: var(--bg); color: var(--text); border: 1px solid var(--line);
+  border-radius: 7px; padding: 3px 5px; font: inherit; }
+.pl-btns { display: flex; gap: 4px; grid-column: 3; grid-row: 2; justify-content: flex-end; }
+.pl-btns .btn { padding: 3px 8px; font-size: 12px; }

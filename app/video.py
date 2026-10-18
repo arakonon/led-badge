@@ -121,7 +121,7 @@ def main():
     while True:
         frames = imgs[::every]
         frame_us = 1e6 / src_fps * (1 if a.timelapse else every)
-        bundle = build_bundle([(frames_to_anim(frames, frame_us), 1)])
+        bundle = build_bundle([(frames_to_anim(frames, frame_us), 1, os.path.splitext(os.path.basename(a.file))[0])])
         if len(bundle) <= CAPACITY or a.every:
             break
         every += 1

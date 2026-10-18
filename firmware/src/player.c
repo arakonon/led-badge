@@ -90,7 +90,7 @@ static void step(void)
 	schedule();
 }
 
-static void load(void)
+static void load(int item)
 {
 	tmos_stop_task(taskid, EVT_RETRY);
 	tmos_stop_task(taskid, EVT_FRAME);
@@ -104,8 +104,8 @@ static void load(void)
 		show_text("NO DATA", "");
 		return;
 	}
-	pl.cur = 0;
-	pl.sequential = 1;
+	pl.sequential = item < 0 || item >= pl.count;
+	pl.cur = pl.sequential ? 0 : item;
 	pl.paused = 0;
 	if (open_cur()) {
 		show_text("DATA ERR", "");
@@ -114,11 +114,14 @@ static void load(void)
 	step();
 }
 
-void player_start(volatile uint16_t *fb)
+static int start_item;  // fuer den Neuversuch nach BUSY
+
+void player_start(volatile uint16_t *fb, int item)
 {
 	pfb = fb;
 	pl.running = 1;
-	load();
+	start_item = item;
+	load(item);
 }
 
 void player_stop(void)
@@ -178,7 +181,7 @@ static uint16_t player_task(tmosTaskID id, uint16_t events)
 	}
 	if (events & EVT_RETRY) {
 		if (pl.running)
-			load();
+			load(start_item);
 		return events ^ EVT_RETRY;
 	}
 	return 0;

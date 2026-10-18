@@ -68,8 +68,12 @@ KEY2 halten springt auch hier in den Bootloader.
 | Startbild | 0x6C000 | 8 KB (`SPRITE_CAP`) |
 | Ladebild | 0x6E000 | 8 KB |
 
-- Inhalt: Paket mit Inhaltsverzeichnis (bis 32 Einträge, je eigene Bildrate und Wiederholungen), gültig erst
-  nach CRC-Prüfung. Format im Kopf von `src/store.h`, Animationsformat „ANIM v1“ in `tools/anim_codec.py`
+- Inhalt: Paket mit Inhaltsverzeichnis (bis 32 Einträge, je eigene Bildrate, Wiederholungen und ab Version 2
+  ein Name mit bis zu 16 Zeichen), gültig erst nach CRC-Prüfung. Die Firmware liest Version 1 und 2, alle
+  Werkzeuge schreiben Version 2 (Firmware vor Patch 41 lehnt das am Ende des Uploads ab, der alte Inhalt ist
+  dann schon gelöscht).
+  Der Status meldet ab Protokoll 2 die CRC des gespeicherten Pakets (`stored`), daran erkennt Badge Studio,
+  ob der Badge noch seine Liste enthält Format im Kopf von `src/store.h`, Animationsformat „ANIM v1“ in `tools/anim_codec.py`
   (C-Encoder/-Decoder in `src/anim.c`, byte-identisch zur Python-Version)
 - wchisp löscht beim Flashen nur die belegten Sektoren: Der Speicher übersteht Aus/Ein, den Bootloader und
   Firmware-Updates
@@ -153,6 +157,13 @@ Apache-2.0. Wer eine weitere upstream-Datei ändert, ergänzt dort dieselbe Zeil
 39. `main.c`, `legacyctrl.c/.h`: CLOCK MODE entfernt, STOPWATCH ist eigener Menüpunkt unter GAMES. Die Uhr
     ließ sich nur über den alten Upload-Weg stellen und war nach jedem OFF weg (die RTC wird beim Start
     zurückgesetzt, der interne 32-kHz-Oszillator wäre als Uhr voraussichtlich zu ungenau, nicht gemessen)
+40. `power.c`: `batt_raw2percent()` ganzzahlig. Die Gleitkomma-Version war die einzige Nutzerin der
+    Softfloat-Routinen (ca. 6,5 KB), Ergebnis für alle ADC-Werte gleich (auf dem Host verglichen)
+41. Animationen mit Namen. `store.c/.h`: Paket-Version 2 (16 B Name je Eintrag hinter dem Inhaltsverzeichnis),
+    `store_name()`, Status mit `stored` (CRC des gespeicherten Pakets), Protokoll 2. `player.c/.h`:
+    `player_start(fb, item)`, ein einzelner Eintrag läuft in Schleife. `main.c`: Bei mehr als einem Eintrag
+    zeigt ANIMATION eine Auswahl (ALL + Namen, ohne Namen „ANIM n“), zu lange Namen laufen unter dem Cursor
+    hin und her (`LIST_TICK`), KEY2 lang beim Abspielen führt zurück in die Auswahl
 
 ## Erkenntnisse
 
@@ -172,6 +183,7 @@ Apache-2.0. Wer eine weitere upstream-Datei ändert, ergänzt dort dieselbe Zeil
 - RAM: Heap + Stack ca. 6,6 KB frei (BLE-Puffer 8 KB)
 - Nicht belegte Interrupt-Handler des SDK sind Endlosschleifen (`j .`). Wer einen Interrupt freigibt, braucht
   einen eigenen Handler. Das Umschalten eines Pulls ist für die GPIO-Flankenerkennung eine echte Flanke
-- Code-Flash: Die Firmware belegt ca. 190 KB von 192 KB (0x30000), viel Platz ist nicht mehr
+- Code-Flash: Die Firmware belegt ca. 184 KB von 192 KB (0x30000), seit Patch 40 wieder ca. 8 KB frei.
+  Gleitkomma meiden, schon eine Rechnung zieht die Softfloat-Routinen mit
 - Tempo des alten Wegs: Takt = 200 ms − 25 ms × (Tempo − 1), im Modus Animation steht jedes 44 px breite
   Bild 5 Takte

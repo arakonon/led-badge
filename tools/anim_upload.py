@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Animationen per Bluetooth in den Animationsspeicher des Badges laden (Open-Source-Firmware).
 
-Am Badge vorher BT-PAIRING wählen. Mehrere Dateien landen als Liste im Speicher und laufen
-im ANIMATION-Modus nacheinander (KEY2 kurz = eine festhalten / nächste). Jeder Upload ersetzt
-den ganzen Inhalt. Bricht die Verbindung ab, einfach denselben Befehl noch mal starten:
+Am Badge vorher BT-PAIRING wählen. Mehrere Dateien landen als Liste im Speicher. Am Badge
+stehen sie unter ANIMATION einzeln mit Namen zur Wahl (Dateiname, höchstens 16 Zeichen) oder
+als ALL nacheinander (KEY2 kurz = eine festhalten / nächste). Jeder Upload ersetzt den ganzen
+Inhalt. Bricht die Verbindung ab, einfach denselben Befehl noch mal starten:
 der Upload läuft dort weiter, wo er aufgehört hat.
 
     .venv/bin/python tools/anim_upload.py examples/anim/badapple_stretch.anim
@@ -28,6 +29,7 @@ import asyncio
 import struct
 import sys
 import time
+import unicodedata
 import zlib
 from pathlib import Path
 
@@ -39,12 +41,13 @@ SPRITE_CAPACITY = 0x2000 - 256    # Start- und Ladebild (SPRITE_CAP)
 TARGETS = {"anim": 0, "boot": 1, "charge": 2}
 TARGET_NAMES = {0: "Animationen", 1: "Startbild", 2: "Ladebild"}
 MAX_ITEMS = 32
+NAME_LEN = 16                     # STORE_NAME_LEN
 BUNDLE_HEAD = struct.Struct("<4sHH")
 ITEM = struct.Struct("<IIHH")
 ANIM_HEAD = struct.Struct("<4sHHII")
-STATUS = struct.Struct("<4B4I2HBB")
+STATUS = struct.Struct("<4B4I2HBBI")
 STATUS_FIELDS = ("proto", "state", "err", "busy", "received", "total", "capacity", "crc",
-                 "mtu", "interval", "last", "target")
+                 "mtu", "interval", "last", "target", "stored")
 STATES = {0: "bereit", 1: "empfängt", 2: "prüft", 3: "fertig", 4: "Fehler"}
 ERRORS = {0: "ok", 1: "zu groß", 2: "Flash-Fehler", 3: "CRC falsch", 4: "Inhaltsverzeichnis ungültig",
           5: "Badge beschäftigt (wandelt gerade alte Daten um)",
@@ -64,19 +67,33 @@ def anim_info(data):
     return frames, frame_us
 
 
+_UMLAUTS = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "Ä": "Ae", "Ö": "Oe", "Ü": "Ue", "ß": "ss"})
+
+
+def badge_name(name):
+    """Name so, wie ihn die Schrift des Badges kann: ASCII 32-126, höchstens NAME_LEN Zeichen."""
+    s = unicodedata.normalize("NFKD", str(name).translate(_UMLAUTS))
+    s = "".join(c for c in s if not unicodedata.combining(c))
+    s = "".join(c if " " <= c <= "~" else "?" for c in " ".join(s.split()))
+    return s[:NAME_LEN].rstrip()
+
+
 def build_bundle(items):
-    """items: Liste von (anim_bytes, wiederholungen) -> Paket mit Inhaltsverzeichnis."""
+    """items: Liste von (anim_bytes, wiederholungen[, name]) -> Paket mit Inhaltsverzeichnis
+    (Version 2, mit Namen; die Firmware braucht dafür Patch 41)."""
     if not 1 <= len(items) <= MAX_ITEMS:
         raise ValueError("1 bis %d Einträge erlaubt" % MAX_ITEMS)
-    head = [BUNDLE_HEAD.pack(b"BNDL", 1, len(items))]
+    head = [BUNDLE_HEAD.pack(b"BNDL", 2, len(items))]
+    names = []
     body = bytearray()
-    base = BUNDLE_HEAD.size + ITEM.size * len(items)  # immer durch 4 teilbar
-    for data, repeat in items:
+    base = BUNDLE_HEAD.size + (ITEM.size + NAME_LEN) * len(items)  # immer durch 4 teilbar
+    for data, repeat, *name in items:
         anim_info(data)
         body += b"\xff" * (-len(body) % 4)  # Einträge auf 4 B ausrichten
         head.append(ITEM.pack(base + len(body), len(data), repeat, 0))
+        names.append(badge_name(name[0] if name else "").encode().ljust(NAME_LEN, b"\0"))
         body += data
-    return b"".join(head) + bytes(body)
+    return b"".join(head + names) + bytes(body)
 
 
 def load_item(spec, a):
@@ -97,7 +114,7 @@ def load_item(spec, a):
     frames, frame_us = anim_info(data)
     print("  %-40s %6d Frames à %5.1f ms (%6.1f s), %7d B, %d×"
           % (p.name, frames, frame_us / 1000, frames * frame_us / 1e6, len(data), repeat))
-    return data, repeat
+    return data, repeat, p.stem
 
 
 def status(raw):
@@ -147,11 +164,18 @@ async def _connect_char(client, pin):
     return char
 
 
-async def upload_once(dev, data, crc, pin, log, progress, target=0):
-    """Ein Verbindungsversuch. True = fertig."""
+async def upload_once(dev, data, crc, pin, log, progress, target=0, check=None):
+    """Ein Verbindungsversuch. True = fertig. check(status) läuft vor dem Beginn (der den
+    alten Inhalt ungültig macht) und kann per Ausnahme abbrechen."""
     from bleak import BleakClient
     async with BleakClient(dev) as client:
         char = await _connect_char(client, pin)
+        st = status(await client.read_gatt_char(char))
+        if check:
+            check(st)
+        if target == TARGETS["anim"] and st["stored"] == crc:
+            log("Badge hat genau diesen Inhalt schon.")
+            return True
         try:
             await client.write_gatt_char(char, struct.pack("<BIIBB", 1, len(data), crc, 1, target), response=True)
         except Exception as e:
@@ -236,7 +260,8 @@ def _print_progress(done, total, kbs):
         print("  %6.1f / %.1f KB  %5.1f KB/s" % (done / 1024, total / 1024, kbs), flush=True)
 
 
-async def upload_async(data, pin=None, retries=5, timeout=30, log=print, progress=_print_progress, target=0):
+async def upload_async(data, pin=None, retries=5, timeout=30, log=print, progress=_print_progress, target=0,
+                       check=None):
     crc = zlib.crc32(data)
     for attempt in range(1, retries + 1):
         log("Suche Badge …")
@@ -244,7 +269,7 @@ async def upload_async(data, pin=None, retries=5, timeout=30, log=print, progres
         if not dev:
             raise UploadError("Kein Badge gefunden – am Badge BT-PAIRING gewählt?")
         try:
-            if await upload_once(dev, data, crc, pin, log, progress, target):
+            if await upload_once(dev, data, crc, pin, log, progress, target, check):
                 log("FERTIG: Speicher gültig, CRC %08X. %s" % (crc, {
                     0: "Am Badge ANIMATION wählen.",
                     1: "Erscheint beim nächsten Einschalten.",
@@ -317,10 +342,10 @@ def main():
             st = asyncio.run(read_status(a.ble_timeout))
         except UploadError as e:
             sys.exit(str(e))
-        print("Zustand %s, Fehler: %s, %d/%d B, Kapazität %d B, MTU %d, Intervall %.2f ms, "
-              "%s"
+        print("Zustand %s, Fehler: %s, %d/%d B, Kapazität %d B, MTU %d, Intervall %.2f ms, %s%s"
               % (STATES.get(st["state"], st["state"]), ERRORS.get(st["err"], st["err"]), st["received"],
                  st["total"], st["capacity"], st["mtu"], st["interval"] * 1.25,
+                 "Speicher CRC %08X" % st["stored"] if st["stored"] else "Speicher leer",
                  ", wandelt gerade um" if st["busy"] else ""))
         return
     if a.clear:

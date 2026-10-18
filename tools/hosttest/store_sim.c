@@ -156,6 +156,8 @@ static void test_legacy(const char *path)
 		uint16_t rep;
 		static anim_t a;
 		EXPECT(store_item(item, &data, &len, &rep) == 0, "store_item %d", item);
+		char name[STORE_NAME_LEN + 1];
+		EXPECT(store_name(item, name) == 0, "Name im alten Format: %s", name);
 		EXPECT(anim_open(&a, data, len) == 0, "anim_open %d", item);
 		uint32_t cycle = 0, bad = 0;
 		uint16_t ref[LED_COLS], got[LED_COLS];
@@ -246,6 +248,7 @@ static void test_upload(const char *path)
 	printf("  fertig nach %d Task-Schritten, %d Eintraege\n", steps, count);
 	EXPECT(count > 0, "keine Eintraege");
 	EXPECT(memcmp(STORE_PTR(STORE_PAYLOAD), b, len) == 0, "Flash-Inhalt weicht ab");
+	EXPECT(st.stored == crc, "stored %08X statt %08X", st.stored, crc);
 	for (int i = 0; i < count; i++) {
 		const uint8_t *data;
 		uint32_t n;
@@ -257,8 +260,14 @@ static void test_upload(const char *path)
 		uint32_t errs = 0;
 		for (uint32_t k = 0; k < a.frames; k++)
 			errs += anim_next(&a, fr) != 0;
-		printf("  Eintrag %d: %u Frames, %u B, %ux, Decoder-Fehler %u\n", i, a.frames, n, rep, errs);
+		// Paket-Version 2: Namen hinter den Eintraegen, 16 Zeichen ohne Abschluss
+		char name[STORE_NAME_LEN + 1];
+		const char *raw = (const char *)b + 8 + count * 12 + i * STORE_NAME_LEN;
+		int nl = store_name(i, name);
+		printf("  Eintrag %d \"%s\": %u Frames, %u B, %ux, Decoder-Fehler %u\n", i, name, a.frames, n, rep, errs);
 		EXPECT(errs == 0, "Decoder-Fehler");
+		EXPECT(b[4] != 2 || (nl == (int)strnlen(raw, STORE_NAME_LEN) && !memcmp(name, raw, nl) && !name[nl]),
+			"Name \"%s\"", name);
 	}
 	// Gleicher Upload noch mal: Badge meldet "schon fertig"
 	EXPECT(store_up_begin(STORE_ANIM, len, crc) == UP_OK, "begin nach Abschluss");
@@ -273,6 +282,7 @@ static void test_upload(const char *path)
 	store_up_status(&st);
 	EXPECT(st.state == UP_ERROR && st.err == UP_ERR_CRC, "falsche CRC: Zustand %u/%u", st.state, st.err);
 	EXPECT(store_count() == 0, "nach CRC-Fehler nicht leer");
+	EXPECT(st.stored == 0, "nach CRC-Fehler stored %08X", st.stored);
 
 	// Kaputtes Inhaltsverzeichnis mit passender CRC
 	uint8_t *c = malloc(len);

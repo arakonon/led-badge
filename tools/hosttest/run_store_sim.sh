@@ -15,7 +15,7 @@ $CC $CF -I "$F" "$T/anim_roundtrip.c" "$F/anim.c" -o "$O/anim_rt"
 "$O/anim_rt" "$R"/examples/anim/*.anim
 "$R/.venv/bin/python" "$T/mk_legacy.py" "$O" >/dev/null
 "$R/.venv/bin/python" "$R/tools/anim_upload.py" "$R/examples/anim/badapple_stretch.anim" "$R/examples/anim/badapple_stretch.anim:3" \
-  --bundle-out "$O/two.bndl" >/dev/null
+  "$R/examples/anim/test_ball.anim" --bundle-out "$O/two.bndl" >/dev/null
 "$R/.venv/bin/python" "$R/tools/anim_upload.py" "$R/examples/anim/test_ball.anim" --target charge --bundle-out "$O/sprite.bndl" >/dev/null
 $CC $CF -I "$T/stub" -I "$F" -D'STORE_PTR(a)=((const uint8_t *)sim_flash + ((a) - 0x30000))' \
   "$T/store_sim.c" "$F/store.c" "$F/legacyconv.c" "$F/anim.c" "$F/animation.c" "$F/bmlist.c" \

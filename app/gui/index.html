@@ -227,6 +227,16 @@
       <div class="membar" id="membar"></div>
     </div>
     <div id="warn" class="warn hidden"></div>
+    <div class="playlist" id="playlist">
+      <div class="pl-head"><span class="glabel">Liste für den Badge</span><span id="plInfo" class="muted"></span></div>
+      <div class="pl-add">
+        <input id="nameIn" type="text" maxlength="16" spellcheck="false" title="So heißt die Animation im Menü des Badges (höchstens 16 Zeichen)">
+        <button id="addBtn" class="btn">+ Zur Liste</button>
+      </div>
+      <ol id="plItems" class="pl-items"></ol>
+      <p class="hint">Am Badge unter ANIMATION: ALL spielt alle nacheinander (jede ×N-mal), ein Name nur diese.
+        KEY1 lang startet, KEY2 lang geht zurück. „Ersetzen“ tauscht einen Eintrag gegen die aktuelle Animation.</p>
+    </div>
     <div class="pinrow">
       <label for="pinIn">PIN</label>
       <input id="pinIn" name="badge-pin" type="text" inputmode="numeric" maxlength="4" placeholder="––––" spellcheck="false" autocomplete="one-time-code">
@@ -234,6 +244,7 @@
     </div>
     <div class="send">
       <button id="sendBle" class="btn primary">Per Bluetooth senden</button>
+      <button id="forceBle" class="btn hidden" title="Den Inhalt auf dem Badge durch die Liste ersetzen">Trotzdem ersetzen</button>
       <button id="clearBle" class="btn ghost hidden" title="Eigenes Bild am Badge löschen, wieder das FOSSASIA-Standardbild">Standard wiederherstellen</button>
     </div>
     <div class="progress hidden" id="progressWrap"><div id="progressBar"></div></div>

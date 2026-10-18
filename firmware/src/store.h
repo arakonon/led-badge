@@ -19,11 +19,13 @@
  *                       12 4  CRC32 der Nutzdaten (wie zlib.crc32)
  *   STORE_BASE + 256  Nutzdaten = Paket mit Inhaltsverzeichnis:
  *                       0  4  "BNDL"
- *                       4  2  Version (1)
+ *                       4  2  Version (1 oder 2)
  *                       6  2  Anzahl n (1..STORE_MAX_ITEMS)
  *                       8  12*n Eintraege: Offset (u32, ab Paketanfang),
  *                             Laenge (u32), Wiederholungen (u16, 0 = 1),
  *                             Flags (u16, frei)
+ *                       nur Version 2: dahinter 16*n Namen (ASCII, mit 0
+ *                             aufgefuellt, ohne Abschluss bei 16 Zeichen)
  *                       Jeder Eintrag zeigt auf eine Animation "ANIM v1"
  *                       (src/anim.h, tools/anim_codec.py).
  *
@@ -44,6 +46,7 @@
 #define STORE_CAP        (STORE_END - STORE_PAYLOAD)
 #define SPRITE_CAP       (SPRITE_SIZE - 256)
 #define STORE_MAX_ITEMS  32
+#define STORE_NAME_LEN   16
 
 // Ziel eines Uploads
 enum {
@@ -83,7 +86,7 @@ enum {
 void store_event(int ev);
 
 typedef struct {
-	uint8_t proto;      // Protokollversion (1)
+	uint8_t proto;      // Protokollversion (2, ab da Namen und stored)
 	uint8_t state;      // UP_*
 	uint8_t err;        // UP_ERR_*
 	uint8_t busy;       // 1 = Umwandlung der alten Daten laeuft
@@ -95,6 +98,7 @@ typedef struct {
 	uint16_t interval;  // Verbindungsintervall in 1,25 ms
 	uint8_t last;       // Ergebnis des letzten Befehls (UP_OK/UP_ERR_*)
 	uint8_t target;     // Ziel des laufenden/letzten Uploads (STORE_*)
+	uint32_t stored;    // ab proto 2: CRC32 der gespeicherten Animationen, 0 = keine
 } __attribute__((packed)) store_status_t;
 
 void store_init(void);       // beim Start, vor TMOS: wandelt ggf. alte Daten um
@@ -103,6 +107,9 @@ void store_task_init(void);  // nach TMOS-Start
 // Inhaltsverzeichnis, 0 = nichts Gueltiges gespeichert
 int store_count(void);
 int store_item(int i, const uint8_t **data, uint32_t *len, uint16_t *repeat);
+// Name des Eintrags (nur Paket-Version 2) nach buf (STORE_NAME_LEN + 1 B),
+// Laenge, 0 = keiner
+int store_name(int i, char *buf);
 int store_busy(void);        // es wird gerade geschrieben
 
 // eigenes Start-/Ladebild (STORE_BOOT/STORE_CHARGE), 0 = vorhanden

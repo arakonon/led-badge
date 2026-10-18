@@ -77,8 +77,9 @@ Das geht im Menü und auch aus der Absturzanzeige.
 | KEY2 lang (1 s) | zurück |
 | KEY2 > 2 s | Bootloader (zum Flashen) |
 
-Menü: **ANIMATION** (zeigt den Speicherinhalt; KEY1 kurz = Pause, KEY2 kurz = Eintrag festhalten bzw.
-nächster), **BT-PAIRING** (Empfang per Bluetooth), **GAMES** (Life, Snake, Flappy, Pong), **STOPWATCH** (KEY1 kurz =
+Menü: **ANIMATION** (zeigt den Speicherinhalt. Bei mehreren Animationen erst eine Auswahl: ALL spielt alle
+nacheinander, ein Name nur diese in Schleife; zu lange Namen laufen durch. Beim Abspielen KEY1 kurz = Pause,
+KEY2 kurz = Eintrag festhalten bzw. nächster, KEY2 lang = zurück zur Auswahl), **BT-PAIRING** (Empfang per Bluetooth), **GAMES** (Life, Snake, Flappy, Pong), **STOPWATCH** (KEY1 kurz =
 Start/Stopp, KEY2 kurz = auf 0), **SETTINGS**
 (Helligkeit in 6 Stufen; Security: Uploads nur mit der angezeigten 4-stelligen PIN; Keys: die Taste kurz
 drücken, die „hoch“ sein soll, je nach Badge liegt KEY1 oben oder unten; Source: Link zum Quellcode als
@@ -111,8 +112,15 @@ Für lange Videos, eigenes Start-/Ladebild und genaue Bildraten Badge Studio ode
 - **Zeichnen:** Pixel-Editor 44 × 11 mit mehreren Bildern und Bilddauer
 
 Rechts die Vorschau in echtem Tempo, das **Ziel** (*Animation*, *Startbild* beim Einschalten, *Ladebild* am USB)
-mit Speicheranzeige, ggf. die **PIN** und **Per Bluetooth senden**. Ein Upload ersetzt den ganzen
-Animationsspeicher. Bricht er ab, einfach noch mal senden: Er setzt fort.
+mit Speicheranzeige und ggf. die **PIN**.
+
+Beim Ziel *Animation* sammeln sich die Animationen in einer **Liste** (bis 32, zusammen 240 KB): mit Namen
+(höchstens 16 Zeichen, so erscheinen sie im Menü des Badges), Wiederholungen für ALL, Reihenfolge,
+**Ersetzen** (tauscht einen Eintrag gegen die aktuelle Animation) und Löschen. Die Liste bleibt gespeichert.
+**Liste senden** ersetzt den ganzen Animationsspeicher durch sie. Liegt auf dem Badge etwas, das nicht aus
+der Liste stammt (Handy-App, anderer Rechner), fragt Badge Studio vorher nach („Trotzdem ersetzen“).
+Start- und Ladebild gehen direkt mit **Per Bluetooth senden**. Bricht ein Upload ab, einfach noch mal senden:
+Er setzt fort.
 
 ### Kommandozeile
 
@@ -122,7 +130,7 @@ Animationsspeicher. Bricht er ab, einfach noch mal senden: Er setzt fort.
 .venv/bin/python app/video.py clip.mp4 --every 4 --timelapse --fit stretch
 .venv/bin/python app/video.py clip.mp4 --preview           # nur Vorschau → video_preview.gif
 
-./badge --anim examples/anim/badapple_stretch.anim clip.mp4:3   # mehrere Einträge, :3 = 3× abspielen
+./badge --anim examples/anim/badapple_stretch.anim clip.mp4:3   # mehrere Einträge (Name = Dateiname), :3 = 3× abspielen
 ./badge --ble ":heart: Hallo" -m 4                     # Text (Modi 0–8 wie in der App, -s Tempo 1–8)
 
 .venv/bin/python tools/anim_upload.py logo.gif --target boot   # eigenes Startbild (--target charge = Ladebild)
@@ -154,6 +162,7 @@ Rückmeldungen, ob es klappt, sind willkommen.
 | „Badge lehnt ab“ | Security ist an: die PIN angeben, die das Badge gerade zeigt |
 | Upload bricht ab | Denselben Befehl noch mal starten, er setzt an der Abbruchstelle fort |
 | ANIMATION zeigt „NO DATA“ | Speicher leer oder letzter Upload unvollständig: erneut senden |
+| Upload endet mit „Inhaltsverzeichnis ungültig“ | Firmware älter als Patch 41: Firmware aktualisieren, dann erneut senden |
 | Badge hängt, KEY2 reagiert nicht | Bootloader per [C3-Trick](#erstes-flashen-der-c3-trick) starten und neu flashen |
 | Anzeige „C … P …“ | Absturz der Firmware; KEY2 halten startet den Bootloader. Auflösen siehe `docs/firmware.md` |
 
@@ -179,7 +188,7 @@ Rückmeldungen, ob es klappt, sind willkommen.
 | `docs/firmware.md` | Firmware-Technik: Speicheraufbau, Patch-Liste, Messwerte |
 
 Nicht im Repo (per `.gitignore`): `.venv/`, `toolchain/`, `firmware/build/`, `.cache/` (Zwischenspeicher von
-Badge Studio, darf jederzeit gelöscht werden), `media/` (eigene Quellvideos).
+Badge Studio und seine Liste in `badge_list.json` und `list/`; ohne die Liste darf alles gelöscht werden), `media/` (eigene Quellvideos).
 
 ## Lizenzen
 

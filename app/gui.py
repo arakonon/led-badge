@@ -10,6 +10,8 @@ Der Server beendet sich selbst, wenn ~30 s lang kein Tab mehr offen ist.
 
 Die Bildberechnung passiert im Browser (gui/app.js). Der Server dekodiert Videos und Bilder per ffmpeg in eine
 kleine Graustufen-Arbeitsauflösung und schickt die fertigen 1-Bit-Frames an das Badge.
+Animationen sammelt er in einer Liste (.cache/badge_list.json, Daten in .cache/list/), die als Ganzes in den
+Animationsspeicher geht. Am Badge sind sie unter ANIMATION mit Namen einzeln wählbar.
 """
 import base64
 import hashlib
@@ -20,7 +22,9 @@ import sys
 import threading
 import time
 import urllib.request
+import uuid
 import webbrowser
+import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from badge import text as badge_text
@@ -43,6 +47,9 @@ OS_MAX_FRAMES = 60000   # Open-Source-Firmware: Grenze ist der Speicher (240 KB)
 VIDEO_EXT = (".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi", ".gif", ".mpg", ".mpeg", ".wmv")
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff")
 MEDIA_EXT = VIDEO_EXT + IMAGE_EXT
+LIST_FILE = os.path.join(CACHE, "badge_list.json")
+LIST_DIR = os.path.join(CACHE, "list")
+MAX_REPEAT = 999
 STATIC_TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
                 ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png"}
 
@@ -51,6 +58,7 @@ state = {
     "send": {"state": "idle", "sent": 0, "total": 0, "message": ""},
 }
 lock = threading.Lock()
+list_lock = threading.Lock()
 
 
 # ---------------------------------------------------------------- Video/Bild dekodieren
@@ -163,33 +171,186 @@ def set_send(**kw):
         state["send"].update(kw)
 
 
-DONE_MSG = {0: "Fertig – %d Bilder (%.1f KB) im Speicher. Am Badge ANIMATION wählen.",
-            1: "Fertig – Startbild mit %d Bildern (%.1f KB) gespeichert. Erscheint beim nächsten Einschalten.",
+DONE_MSG = {1: "Fertig – Startbild mit %d Bildern (%.1f KB) gespeichert. Erscheint beim nächsten Einschalten.",
             2: "Fertig – Ladebild mit %d Bildern (%.1f KB) gespeichert. Erscheint, wenn der Badge am USB "
                "eingeschaltet wird."}
 
 
-def send_worker_os(raw, n, frame_us, pin=None, target=0):
-    """Open-Source-Firmware: Frames als ANIM v1 in den Animationsspeicher (target 0) oder als
-    Start-/Ladebild (1/2), neues Protokoll."""
+def frames_to_cols(raw, n):
+    """1-Byte-Pixel (Zeile für Zeile) -> je Frame 44 Spalten, Bit y = Zeile y"""
+    cols = []
+    for i in range(n):
+        f = raw[i * W * H:(i + 1) * W * H]
+        cols.append(tuple(sum(1 << y for y in range(H) if f[y * W + x]) for x in range(W)))
+    return cols
+
+
+def progress(done, total, kbs):
+    set_send(sent=done, total=total, message="Übertrage %.1f / %.1f KB" % (done / 1024, total / 1024))
+
+
+def send_worker_os(raw, n, frame_us, pin=None, target=1):
+    """Start-/Ladebild (target 1/2) als ANIM v1, neues Protokoll."""
     try:
-        cols = []
-        for i in range(n):
-            f = raw[i * W * H:(i + 1) * W * H]
-            cols.append(tuple(sum(1 << y for y in range(H) if f[y * W + x]) for x in range(W)))
-        bundle = anim_upload.build_bundle([(anim_codec.encode(cols, frame_us), 1)])
+        bundle = anim_upload.build_bundle([(anim_codec.encode(frames_to_cols(raw, n), frame_us), 1)])
         cap = anim_upload.capacity(target)
         if len(bundle) > cap:
             raise ValueError("Zu groß: %.1f KB, Platz %.1f KB" % (len(bundle) / 1024, cap / 1024))
         set_send(message="Suche Badge per Bluetooth – am Badge BT-PAIRING wählen …")
-
-        def progress(done, total, kbs):
-            set_send(sent=done, total=total, message="Übertrage %.1f / %.1f KB" % (done / 1024, total / 1024))
-
         anim_upload.upload(bundle, pin=pin, timeout=60, log=lambda m: set_send(message=m), progress=progress,
                            target=target)
         set_send(state="done", message=DONE_MSG[target] % (n, len(bundle) / 1024))
     except Exception as e:  # noqa: BLE001 - Fehler sollen in der GUI landen
+        set_send(state="error", message=str(e))
+
+
+# ---------------------------------------------------------------- Liste für den Animationsspeicher
+
+def anim_path(item_id):
+    return os.path.join(LIST_DIR, item_id + ".anim")
+
+
+def list_load():
+    try:
+        with open(LIST_FILE) as f:
+            d = json.load(f)
+    except (OSError, ValueError):
+        d = {}
+    items = [it for it in d.get("items", []) if os.path.exists(anim_path(it["id"]))]
+    return {"items": items, "sent_crc": d.get("sent_crc")}
+
+
+def list_save(d):
+    os.makedirs(CACHE, exist_ok=True)
+    tmp = LIST_FILE + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(d, f)
+    os.replace(tmp, LIST_FILE)
+    keep = {it["id"] + ".anim" for it in d["items"]}
+    for name in os.listdir(LIST_DIR) if os.path.isdir(LIST_DIR) else []:
+        if name not in keep:
+            os.remove(os.path.join(LIST_DIR, name))
+
+
+def bundle_size(lens):
+    """Größe des Pakets (anim_upload.build_bundle) aus den Längen der Einträge"""
+    off = 0
+    for n in lens:
+        off += (-off) % 4 + n
+    return anim_upload.BUNDLE_HEAD.size + (anim_upload.ITEM.size + anim_upload.NAME_LEN) * len(lens) + off
+
+
+def list_bundle(d):
+    items = []
+    for it in d["items"]:
+        with open(anim_path(it["id"]), "rb") as f:
+            items.append((f.read(), it["repeat"], it["name"]))
+    return anim_upload.build_bundle(items) if items else b""
+
+
+def list_info(d):
+    b = list_bundle(d)
+    crc = zlib.crc32(b) if b else None
+    return {"items": d["items"], "bytes": len(b), "crc": crc, "synced": crc is not None and crc == d["sent_crc"]}
+
+
+def parse_frames(body):
+    raw = base64.b64decode(body["frames"])
+    n = len(raw) // (W * H)
+    if n < 1 or n > OS_MAX_FRAMES or len(raw) != n * W * H:
+        raise ValueError("Ungültige Frame-Daten (%d Bytes)" % len(raw))
+    frame_us = int(body["frame_us"])
+    if not 1000 <= frame_us <= 60_000_000:
+        raise ValueError("Ungültige Bilddauer")
+    return raw, n, frame_us
+
+
+def list_add(body):
+    """Aktuelle Animation hinten anhängen oder einen Eintrag (replace = id) durch sie ersetzen."""
+    raw, n, frame_us = parse_frames(body)
+    cols = frames_to_cols(raw, n)
+    data = anim_codec.encode(cols, frame_us)
+    # Vorschaubild: das hellste von ein paar Bildern (das erste ist z. B. bei Lauftext leer)
+    thumb = max((cols[i * n // 16] for i in range(min(16, n))), key=lambda c: sum(bin(v).count("1") for v in c))
+    item = {"id": uuid.uuid4().hex, "name": anim_upload.badge_name(body.get("name") or ""), "repeat": 1,
+            "frames": n, "frame_us": frame_us, "bytes": len(data), "thumb": list(thumb)}
+    with list_lock:
+        d = list_load()
+        items = d["items"]
+        replace = body.get("replace")
+        if replace:
+            k = next((i for i, it in enumerate(items) if it["id"] == replace), None)
+            if k is None:
+                raise ValueError("Eintrag nicht mehr in der Liste")
+            item["repeat"] = items[k]["repeat"]
+            item["name"] = item["name"] or items[k]["name"]
+            items = items[:k] + [item] + items[k + 1:]
+        else:
+            if len(items) >= anim_upload.MAX_ITEMS:
+                raise ValueError("Die Liste ist voll (%d Animationen)" % anim_upload.MAX_ITEMS)
+            items = items + [item]
+        size = bundle_size([it["bytes"] for it in items])
+        if size > anim_upload.CAPACITY:
+            raise ValueError("Passt nicht mehr: die Liste wäre %.1f KB groß, das Badge hat %.1f KB"
+                             % (size / 1024, anim_upload.CAPACITY / 1024))
+        os.makedirs(LIST_DIR, exist_ok=True)
+        with open(anim_path(item["id"]), "wb") as f:
+            f.write(data)
+        d["items"] = items
+        list_save(d)
+        return list_info(d)
+
+
+def list_edit(body):
+    """Neue Reihenfolge, Namen und Wiederholungen; fehlende Einträge werden gelöscht."""
+    with list_lock:
+        d = list_load()
+        old = {it["id"]: it for it in d["items"]}
+        items = []
+        for e in body.get("items", []):
+            it = old.get(e.get("id"))
+            if it is None or it in items:
+                continue
+            it["name"] = anim_upload.badge_name(e.get("name", it["name"]))
+            it["repeat"] = max(1, min(MAX_REPEAT, int(e.get("repeat") or 1)))
+            items.append(it)
+        d["items"] = items
+        list_save(d)
+        return list_info(d)
+
+
+class Conflict(anim_upload.UploadError):  # UploadError: kein Neuverbinden wie bei Verbindungsabbruch
+    pass
+
+
+def send_list_worker(pin, force):
+    try:
+        with list_lock:
+            d = list_load()
+            bundle = list_bundle(d)
+        if not bundle:
+            raise ValueError("Die Liste ist leer")
+        crc = zlib.crc32(bundle)
+
+        def check(st):
+            # Auf dem Badge ist etwas, das nicht von hier kommt (Handy-App, anderer Rechner, ...)
+            if not force and st["stored"] and st["stored"] not in (crc, d["sent_crc"]):
+                raise Conflict()
+
+        set_send(message="Suche Badge per Bluetooth – am Badge BT-PAIRING wählen …")
+        anim_upload.upload(bundle, pin=pin, timeout=60, log=lambda m: set_send(message=m), progress=progress,
+                           check=check)
+        with list_lock:
+            d2 = list_load()
+            d2["sent_crc"] = crc
+            list_save(d2)
+        n = len(d["items"])
+        set_send(state="done", message="Fertig – %d Animation%s (%.1f KB) auf dem Badge. Am Badge ANIMATION wählen."
+                 % (n, "" if n == 1 else "en", len(bundle) / 1024))
+    except Conflict:
+        set_send(state="conflict", message="Auf dem Badge sind Animationen, die nicht aus dieser Liste stammen "
+                 "(z. B. von der Handy-App oder einem anderen Rechner). Beim Senden werden sie ersetzt.")
+    except Exception as e:  # noqa: BLE001
         set_send(state="error", message=str(e))
 
 
@@ -208,18 +369,17 @@ def check_target(body):
 
 
 def start_send(body):
+    """target 0: die Liste in den Animationsspeicher, 1/2: frames als Start-/Ladebild"""
     with lock:
         if state["send"]["state"] == "sending":
             raise ValueError("Es läuft schon eine Übertragung")
-    raw = base64.b64decode(body["frames"])
     pin = check_pin(body)
     target = check_target(body)
-    n = len(raw) // (W * H)
-    if n < 1 or n > OS_MAX_FRAMES or len(raw) != n * W * H:
-        raise ValueError("Ungültige Frame-Daten (%d Bytes)" % len(raw))
-    frame_us = int(body["frame_us"])
-    if not 1000 <= frame_us <= 60_000_000:
-        raise ValueError("Ungültige Bilddauer")
+    if not target:
+        set_send(state="sending", sent=0, total=0, message="")
+        threading.Thread(target=send_list_worker, args=(pin, bool(body.get("force"))), daemon=True).start()
+        return
+    raw, n, frame_us = parse_frames(body)
     set_send(state="sending", sent=0, total=0, message="Kodiere …")
     threading.Thread(target=send_worker_os, args=(raw, n, frame_us, pin, target), daemon=True).start()
 
@@ -276,6 +436,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(list_media())
             if url == "/api/icons":
                 return self._json(icon_names())
+            if url == "/api/list":
+                with list_lock:
+                    return self._json(list_info(list_load()))
             if url == "/api/status":
                 with lock:
                     return self._json(dict(state["send"]))
@@ -321,6 +484,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(load_video(self._body()["path"]))
             if url == "/api/text":
                 return self._json({"cols": render_text(str(self._body().get("text", ""))[:2000])})
+            if url == "/api/list/add":
+                return self._json(list_add(self._body()))
+            if url == "/api/list/edit":
+                return self._json(list_edit(self._body()))
             if url == "/api/send":
                 start_send(self._body())
                 return self._json({"ok": True})

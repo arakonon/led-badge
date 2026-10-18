@@ -80,9 +80,10 @@ static int dir_count(const uint8_t *p, uint32_t len)
 	if (len < sizeof(b))
 		return 0;
 	memcpy(&b, p, sizeof(b));
-	if (memcmp(b.magic, "BNDL", 4) || b.version != 1 || b.count == 0
-			|| b.count > STORE_MAX_ITEMS
-			|| sizeof(b) + b.count * sizeof(item_t) > len)
+	if (memcmp(b.magic, "BNDL", 4) || b.version < 1 || b.version > 2
+			|| b.count == 0 || b.count > STORE_MAX_ITEMS
+			|| sizeof(b) + b.count * (sizeof(item_t)
+				+ (b.version > 1 ? STORE_NAME_LEN : 0)) > len)
 		return 0;
 	for (int i = 0; i < b.count; i++) {
 		item_t it;
@@ -342,7 +343,7 @@ static void upload_finish(void)
 void store_up_status(store_status_t *s)
 {
 	memset(s, 0, sizeof(*s));
-	s->proto = 1;
+	s->proto = 2;
 	s->state = up.state;
 	s->err = up.err;
 	s->busy = cv.active;
@@ -353,6 +354,8 @@ void store_up_status(store_status_t *s)
 	s->crc = up.crc;
 	s->mtu = ble_conn_mtu();
 	s->interval = ble_conn_interval();
+	if (store_count())
+		s->stored = ((const commit_t *)STORE_PTR(STORE_BASE))->crc;
 }
 
 /* ---- Alte Daten umwandeln ---- */
@@ -524,6 +527,22 @@ int store_item(int i, const uint8_t **data, uint32_t *len, uint16_t *repeat)
 	*len = it.length;
 	*repeat = it.repeat ? it.repeat : 1;
 	return 0;
+}
+
+int store_name(int i, char *buf)
+{
+	int n = 0;
+	if (i >= 0 && i < store_count()) {
+		const uint8_t *p = STORE_PTR(STORE_PAYLOAD);
+		bundle_t b;
+		memcpy(&b, p, sizeof(b));
+		p += sizeof(b) + b.count * sizeof(item_t) + i * STORE_NAME_LEN;
+		if (b.version > 1)
+			for (; n < STORE_NAME_LEN && p[n]; n++) // nur, was die Schrift kann
+				buf[n] = p[n] >= ' ' && p[n] <= '~' ? p[n] : '?';
+	}
+	buf[n] = 0;
+	return n;
 }
 
 int store_sprite(int target, const uint8_t **data, uint32_t *len)
