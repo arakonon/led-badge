@@ -2,28 +2,26 @@
 """
 Steuerung des 11x44 LED-Namensschilds (USB 0416:5020, WCH CH583) vom Mac aus.
 
-Nutzt Schrift + Protokoll-Header aus fossasia/led-name-badge-ls32 (./upstream).
+Nutzt Schrift und Icons aus fossasia/led-name-badge-ls32 (third_party/lednamebadge.py).
 Übertragung per USB (hidapi, 64-Byte-Reports) oder Bluetooth LE (bleak,
 Service FEE0 / Characteristic FEE1, 16-Byte-Pakete) - beides dasselbe Datenformat.
 Es werden nur Nachrichten in den Speicher geschrieben (wie bei der App) -
 die Firmware bleibt unangetastet.
 
-CLI-Beispiele:
-    badge.py "Hallo Welt"
-    badge.py "Hallo" "Zweite Nachricht" -m 0,4 -s 5
-    badge.py ":heart: Konrad" -B 50
-    badge.py --image bild.png           (11 px hoch, Breite beliebig)
-    badge.py --ble "Funk!"              (vorher am Badge Bluetooth-Knopf drücken)
+Open-Source-Firmware (firmware/, am Badge vorher BT-PAIRING wählen, USB geht dort nicht):
+    badge.py --ble "Hallo"              (Text; der Badge wandelt ihn beim Empfang in Animationen um)
+    badge.py --ble ":heart: Hallo" -m 4 (Icons, Modus fest)
+    badge.py --anim clip.anim film.mp4  (Animationsspeicher 240 KB, neues Protokoll, siehe tools/anim_upload.py)
 
-Open-Source-Firmware (fossasia/badgemagic-firmware, ~/led-badge/firmware):
-    badge.py --ble "Hallo"              (alter Weg geht weiter: der Badge wandelt beim Empfang um)
-    badge.py --anim clip.anim film.mp4  (Animationsspeicher 256 KB, neues Protokoll, siehe tools/anim_upload.py)
-    Am Badge vorher BT-PAIRING wählen. USB geht mit dieser Firmware nicht (upstream #152).
+Hersteller-Firmware (USB oder Bluetooth):
+    badge.py "Hallo Welt"
+    badge.py "Hallo" "Zweite Nachricht" -m 0,4 -s 5 -B 50
+    badge.py --image bild.png           (11 px hoch, Breite beliebig)
 
 Python-API:
     from badge import Badge, BleBadge, text, image
-    Badge().send([text("Hallo"), image(pil_img)], speed=5, mode=4)      # USB
     BleBadge().send([text("Hallo")], mode="fixed")                       # Bluetooth
+    Badge().send([text("Hallo"), image(pil_img)], speed=5, mode=4)      # USB (nur Hersteller-Firmware)
 """
 import argparse
 import asyncio
@@ -33,7 +31,7 @@ import time
 from array import array
 from datetime import datetime
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "upstream"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "third_party"))
 from lednamebadge import SimpleTextAndIcons  # noqa: E402
 
 VID, PID = 0x0416, 0x5020

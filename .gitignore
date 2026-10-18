@@ -3,16 +3,22 @@
 __pycache__/
 *.pyc
 
-# lokale Caches und Zwischenstände
+# Caches und Ausgaben (Badge Studio, anim_codec, video.py --preview)
 .cache/
-tools/.frames_*.pkl
-.DS_Store
+video_preview.gif
+/eeprom_*.bin
 
-# fremder Klon, Werkzeuge (groß, lokal installiert)
-upstream/
-tools/xpack-riscv-none-elf-gcc-*/
-tools/wchisp-macos-arm64/
+# eigene Quellvideos/-bilder (urheberrechtlich geschützt, nicht ins Repo)
+media/
+
+# Toolchain zum Bauen/Flashen (tools/setup_toolchain.sh, ca. 1,5 GB)
+toolchain/
 
 # Firmware-Builds und Logs
 firmware/build/
 firmware/*.log
+
+.DS_Store
+
+# Bilder der upstream-Doku (nicht für den Build nötig, liegen bei upstream)
+firmware/assets/

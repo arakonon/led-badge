@@ -2,7 +2,7 @@
 """
 Badge Studio (Legacy, Hersteller-Firmware) - Web-GUI zum Umwandeln von Videos/GIFs fürs 11x44 LED-Badge.
 
-Start: Doppelklick auf "Badge Studio.command" oder ~/led-badge/studio
+Start: .venv/bin/python legacy/gui.py (Port 8766)
 Öffnet automatisch den Browser. Läuft schon eine Instanz, wird nur ein neuer Tab geöffnet.
 Der Server beendet sich selbst, wenn ~30 s lang kein Tab mehr offen ist.
 

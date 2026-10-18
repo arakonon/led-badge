@@ -4,12 +4,12 @@
 Gilt, solange am Badge kein eigenes Start-/Ladebild gespeichert ist (Badge Studio, Ziel
 Startbild/Ladebild, oder tools/anim_upload.py --target boot|charge).
 
-- Ladebild: der Crewmate aus ~/Downloads/among-us-1353471071.gif, so wie Badge Studio ihn
+- Ladebild: ein Crewmate aus einem Among-Us-GIF (Pixel unten fest eingetragen), so wie Badge Studio ihn
   umrechnet (Darstellung „Ganz“, Schwelle 50 %, invertiert, 4 Bilder à 100 ms), mittig in den
   Spalten 16-43 neben der Akkuanzeige
 - Startbild: derselbe Crewmate hüpft einmal von links nach rechts über das Display
 
-    ~/led-badge/.venv/bin/python ~/led-badge/tools/make_default_sprites.py [--gif vorschau/default_sprites.gif]
+    .venv/bin/python tools/make_default_sprites.py [--gif docs/img/default_sprites.gif]
 
 Schreibt firmware/src/res/default_sprites.c und .h (danach Firmware neu bauen).
 """

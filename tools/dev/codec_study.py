@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Vergleicht Kompressionsverfahren für Animationen im Badge-Format (44 Spalten × 11 Bit).
 
-    ~/led-badge/.venv/bin/python ~/led-badge/tools/codec_study.py ~/led-badge/BadApple.mp4 --fit stretch
+    .venv/bin/python tools/dev/codec_study.py clip.mp4 --fit stretch
 
 Liest alle Originalbilder (jedes Bild, keine Neuabtastung), bringt sie auf 44×11 Schwarz/Weiß und
 rechnet die Größe für mehrere Verfahren aus. Alle Verfahren hier lassen sich auf dem Badge mit
@@ -9,37 +9,15 @@ wenig RAM (ein vorheriges Frame, 88 B) Frame für Frame entpacken. zlib/lzma nur
 """
 import argparse
 import lzma
-import pickle
 import sys
 import zlib
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # tools/
+from anim_codec import load_frames  # noqa: E402
 
 W, H = 44, 11
 CAPACITY = 0x40000  # 256 KB Code-Flash ab 0x30000
-
-
-def load_frames(path, fit, crop_y, threshold, invert):
-    cache = Path(__file__).resolve().parent / (".frames_%s_%s_%s_%d_%d.pkl" % (
-        Path(path).stem, fit, crop_y, threshold, invert))
-    if cache.exists():
-        return pickle.loads(cache.read_bytes())
-    from video import read_frames
-    imgs = read_frames(path, 0, 10 ** 6, None, fit, crop_y, every=1)
-    frames = []
-    for img in imgs:
-        if img.size != (W, H):  # letterbox: mittig in 44 px
-            from PIL import Image
-            canvas = Image.new("L", (W, H), 255 if invert else 0)
-            canvas.paste(img, ((W - img.width) // 2, 0))
-            img = canvas
-        g = img.load()
-        frames.append(tuple(sum(1 << y for y in range(H) if (g[x, y] >= threshold) != invert)
-                            for x in range(W)))
-    cache.write_bytes(pickle.dumps(frames))
-    return frames
 
 
 # ---- Bit-Hilfen ----

@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """BLE-Durchsatztest fürs Badge (Gegenstück zu GAMES → BLETEST in der Test-Firmware).
 
+Nur mit dem Test-Build der Firmware (-DFLASHTEST=1, überschreibt den Animationsspeicher).
 Am Badge vorher GAMES → BLETEST wählen (KEY1 lang), es zeigt dann „BLE READY“.
 
-    ~/led-badge/.venv/bin/python ~/led-badge/tools/ble_bulktest.py              # 64 KB, in den Flash
-    ~/led-badge/.venv/bin/python ~/led-badge/tools/ble_bulktest.py --kb 256 --fast
-    ~/led-badge/.venv/bin/python ~/led-badge/tools/ble_bulktest.py --no-write   # nur Empfang messen
-    ~/led-badge/.venv/bin/python ~/led-badge/tools/ble_bulktest.py --video clip.mp4 --fps 30
-    ~/led-badge/.venv/bin/python ~/led-badge/tools/ble_bulktest.py --fast --file ~/led-badge/anim/badapple_stretch.anim
+    .venv/bin/python tools/dev/ble_bulktest.py              # 64 KB, in den Flash
+    .venv/bin/python tools/dev/ble_bulktest.py --kb 256 --fast
+    .venv/bin/python tools/dev/ble_bulktest.py --no-write   # nur Empfang messen
+    .venv/bin/python tools/dev/ble_bulktest.py --video clip.mp4 --fps 30
+    .venv/bin/python tools/dev/ble_bulktest.py --fast --file anim/badapple_stretch.anim
 
 Gesendet werden Frames im fb-Format der Firmware (44 Spalten × uint16 LE, Bit r = Zeile r,
 88 B je Frame). Nach einem Lauf mit Flash spielt KEY1 lang am Badge sie ab.
@@ -56,8 +57,8 @@ def synthetic_frames(n):
 
 
 def video_frames(path, fps, n, threshold, invert):
-    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-    from video import read_frames  # noqa: E402  (liegt im Projektordner)
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "legacy"))
+    from video import read_frames  # noqa: E402  (legacy/video.py: tastet mit fester Bildrate ab)
     imgs = read_frames(path, 0, n / fps + 1, fps, "stretch", 0.5)[:n]
     out = []
     for img in imgs:

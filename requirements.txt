@@ -1,0 +1,3 @@
+bleak>=3.0      # Bluetooth LE
+pillow>=13.0    # Bilder
+hidapi>=0.15    # USB, nur für die Hersteller-Firmware (legacy/)

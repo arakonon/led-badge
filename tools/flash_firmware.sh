@@ -1,9 +1,16 @@
 #!/bin/zsh
-# Wartet bis zu 5 min (Echtzeit) auf den WCH-ISP-Bootloader (PID 0x55e0), dann config reset + flash.
+# Firmware per USB flashen (macOS). Wartet bis zu 5 min auf den WCH-ISP-Bootloader (USB 4348:55e0),
+# dann wchisp "config reset" + "flash". Bootloader am Badge: KEY2 ca. 3 s halten, bis ein Pixel leuchtet.
+#   tools/flash_firmware.sh                     -> firmware/build/b1144c/badgemagic-ch582.bin
+#   tools/flash_firmware.sh pfad/zur/firmware.bin
 # wchisp haengt manchmal nach "Device reset" -> nach erfolgreichem Verify wird es beendet.
-W=~/led-badge/tools/wchisp-macos-arm64/wchisp
-BIN=${1:-~/led-badge/firmware/build/b1144c/badgemagic-ch582.bin}
+R=${0:A:h:h}
+W=$R/toolchain/wchisp/wchisp
+[[ -x $W ]] || W=$(command -v wchisp) || { echo "wchisp fehlt: tools/setup_toolchain.sh ausfuehren"; exit 1; }
+BIN=${1:-$R/firmware/build/b1144c/badgemagic-ch582.bin}
+[[ -f $BIN ]] || { echo "Firmware nicht gefunden: $BIN (erst tools/build_firmware.sh)"; exit 1; }
 echo "Firmware: $BIN"
+echo "Jetzt am Badge KEY2 ca. 3 s halten, bis ein einzelnes Pixel leuchtet ..."
 end=$((SECONDS + 300)); last=""
 while (( SECONDS < end )); do
   now=$(ioreg -p IOUSB -l -w0 | grep -E '"idVendor"|"idProduct"' | awk '{print $NF}' | paste -sd' ' -)

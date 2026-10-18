@@ -1,0 +1,27 @@
+# Hinweise für Claude
+
+Nutzer spricht Deutsch. Commits ohne Claude als Co-Author. Committen/pushen nur auf Wunsch.
+Technik, Patch-Liste und Erkenntnisse zur Firmware: `docs/firmware.md` (bei Firmware-Änderungen dort nachtragen,
+neue Patches fortlaufend nummerieren). Bedienung: `README.md`.
+
+## Stand (18.10.2026)
+
+- Auf dem Badge: `firmware/build/b1144c/badgemagic-ch582.bin` (Standard-Build, Patches 1–35, ohne FLASHTEST),
+  SECURITY aus, im Speicher Testinhalte. Alles am Badge bestätigt
+- Offen/bewusst nicht weiter verfolgt: USB im Normalbetrieb (#152, bräuchte einen USB-UART-Adapter)
+- `firmware/.git` ist ein lokaler Klon von upstream (vom äußeren Repo ignoriert, nur lokal vorhanden):
+  `git -C firmware diff` zeigt die eigenen Änderungen, neue Dateien sind dort untracked
+
+## Arbeitsablauf am Badge
+
+- Vor dem Flashen jeder neuen Variante kurz Bescheid geben; ein OK für weitere Flashes der eigenen Builds liegt vor
+- Vorher Host-Tests: `tools/hosttest/run_store_sim.sh`
+- `tools/flash_firmware.sh` im Hintergrund starten, dann den Nutzer bitten, **KEY2 ca. 3 s zu halten**, bis ein
+  Pixel leuchtet. Immer nur ein Flash-Skript gleichzeitig (`pgrep -fl "flash_firmware|wchisp"`)
+- Läuft das Skript ohne Bootloader in den Timeout: nicht selbst neu starten, sondern warten, bis der Nutzer
+  „bereit“ sagt
+- Ob der Bootloader per KEY2 kam (und nicht per C3-Trick), zeigt nur das Skript-Log (`USB: [21984 17224]`).
+  Aussagen wie „geht“ ohne Beleg nicht als bestätigt eintragen
+- Badge Studio testen: `.venv/bin/python gui.py --no-browser` (Port 8765). Eine laufende Instanz wird
+  wiederverwendet, also vorher `pgrep -fl gui.py`
+- Start-/Ladebild nie an eine Firmware vor Patch 33 senden (löscht Block 0 des Animationsspeichers)

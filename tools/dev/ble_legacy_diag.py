@@ -6,8 +6,8 @@ import sys
 import time
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # badge.py
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # tools/
 from badge import BLE_CHAR, build, text  # noqa: E402
 from anim_upload import find_badge, status, UPLOAD_CHAR  # noqa: E402
 

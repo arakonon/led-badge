@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Animationsformat „ANIM v1“ für die Wiedergabe aus dem Code-Flash des Badges.
 
-    ~/led-badge/.venv/bin/python ~/led-badge/tools/anim_codec.py ~/led-badge/BadApple.mp4 -o badapple.anim
-    ~/led-badge/.venv/bin/python ~/led-badge/tools/anim_codec.py clip.mp4 --fit crop --every 2 -o clip.anim
+    .venv/bin/python tools/anim_codec.py clip.mp4 -o clip.anim
+    .venv/bin/python tools/anim_codec.py clip.mp4 --fit crop --every 2 -o clip.anim
 
 Aufbau (Zahlen little endian):
     0   4  Magic "ANIM"
@@ -23,11 +23,37 @@ EG(k) = Exp-Golomb mit k Bits: Elias-Gamma von (v >> k) + 1, dann die k unteren 
 Das Frame vor dem ersten ist schwarz. Am Ende fängt die Wiedergabe von vorn an.
 """
 import argparse
+import pickle
 import struct
 import sys
 from pathlib import Path
 
+ROOT = Path(__file__).resolve().parent.parent
 W, H = 44, 11
+
+
+def load_frames(path, fit, crop_y, threshold, invert):
+    """Alle Bilder eines Videos/GIFs als 44×11-Frames (Tupel von 44 Spalten, Bit y = Zeile y).
+    Das Ergebnis wird in .cache/ zwischengespeichert."""
+    cache = ROOT / ".cache" / ("frames_%s_%s_%s_%d_%d.pkl" % (Path(path).stem, fit, crop_y, threshold, invert))
+    if cache.exists():
+        return pickle.loads(cache.read_bytes())
+    sys.path.insert(0, str(ROOT))
+    from video import read_frames
+    imgs = read_frames(path, 0, 10 ** 6, fit, crop_y)
+    frames = []
+    for img in imgs:
+        if img.size != (W, H):  # letterbox: mittig in 44 px
+            from PIL import Image
+            canvas = Image.new("L", (W, H), 255 if invert else 0)
+            canvas.paste(img, ((W - img.width) // 2, 0))
+            img = canvas
+        g = img.load()
+        frames.append(tuple(sum(1 << y for y in range(H) if (g[x, y] >= threshold) != invert)
+                            for x in range(W)))
+    cache.parent.mkdir(exist_ok=True)
+    cache.write_bytes(pickle.dumps(frames))
+    return frames
 NPIX = W * H
 MAGIC = b"ANIM"
 VERSION = 1
@@ -182,9 +208,6 @@ def decode(data):
 
 
 def main():
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from codec_study import load_frames
-
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("file")
     p.add_argument("-o", "--out", required=True)

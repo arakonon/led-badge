@@ -2,7 +2,7 @@
 #define __ANIM_H__
 
 /* Decoder fuer das Animationsformat "ANIM v1" (Encoder und Beschreibung:
- * ~/led-badge/tools/anim_codec.py). Liest den Bitstrom direkt aus dem
+ * tools/anim_codec.py). Liest den Bitstrom direkt aus dem
  * Speicherabbild des Flash, RAM-Bedarf nur dieses struct. */
 
 #include <stdint.h>

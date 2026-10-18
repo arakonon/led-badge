@@ -6,12 +6,12 @@ im ANIMATION-Modus nacheinander (KEY2 kurz = eine festhalten / nächste). Jeder 
 den ganzen Inhalt. Bricht die Verbindung ab, einfach denselben Befehl noch mal starten:
 der Upload läuft dort weiter, wo er aufgehört hat.
 
-    ~/led-badge/.venv/bin/python ~/led-badge/tools/anim_upload.py ~/led-badge/anim/badapple_stretch.anim
-    ~/led-badge/.venv/bin/python ~/led-badge/tools/anim_upload.py clip.mp4 zweites.anim:3
-    ~/led-badge/.venv/bin/python ~/led-badge/tools/anim_upload.py clip.mp4 --fit crop --every 2
-    ~/led-badge/.venv/bin/python ~/led-badge/tools/anim_upload.py a.anim b.anim --bundle-out paket.bndl
-    ~/led-badge/.venv/bin/python ~/led-badge/tools/anim_upload.py logo.anim --target boot
-    ~/led-badge/.venv/bin/python ~/led-badge/tools/anim_upload.py --clear charge
+    .venv/bin/python tools/anim_upload.py anim/badapple_stretch.anim
+    .venv/bin/python tools/anim_upload.py clip.mp4 zweites.anim:3
+    .venv/bin/python tools/anim_upload.py clip.mp4 --fit crop --every 2
+    .venv/bin/python tools/anim_upload.py a.anim b.anim --bundle-out paket.bndl
+    .venv/bin/python tools/anim_upload.py logo.anim --target boot
+    .venv/bin/python tools/anim_upload.py --clear charge
 
 --target boot/charge: eigenes Start- bzw. Ladebild (je 8 KB, eine Animation). Das Startbild läuft beim
 Einschalten einmal durch, das Ladebild in Schleife neben der Akkuanzeige (nur Spalten 16–43 sichtbar).
@@ -89,8 +89,7 @@ def load_item(spec, a):
         data = p.read_bytes()
     else:
         sys.path.insert(0, str(Path(__file__).resolve().parent))
-        from anim_codec import encode, decode
-        from codec_study import load_frames
+        from anim_codec import encode, decode, load_frames
         frames = load_frames(str(p), a.fit, 0.5, a.threshold, a.invert)[::a.every]
         data = encode(frames, round(1e6 * a.every / a.fps))
         if decode(data)[1] != frames:

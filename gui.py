@@ -4,7 +4,7 @@ Badge Studio - Web-GUI fürs 11x44 LED-Badge mit Open-Source-Firmware: Videos/GI
 und selbst gemalte Animationen in den Animationsspeicher (per Bluetooth).
 Die Version für die Hersteller-Firmware liegt in legacy/gui.py.
 
-Start: Doppelklick auf "Badge Studio.command" oder ~/led-badge/studio
+Start: Doppelklick auf "Badge Studio.command" oder ./studio im Terminal
 Öffnet automatisch den Browser. Läuft schon eine Instanz, wird nur ein neuer Tab geöffnet.
 Der Server beendet sich selbst, wenn ~30 s lang kein Tab mehr offen ist.
 

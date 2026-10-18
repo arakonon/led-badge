@@ -1,5 +1,5 @@
 /* Upload-Dienst fuer den Animationsspeicher (src/store.h), Gegenstueck:
- * ~/led-badge/tools/anim_upload.py. Ein Kennwert 0xF071 im Dienst 0xF070,
+ * tools/anim_upload.py. Ein Kennwert 0xF071 im Dienst 0xF070,
  * Writes mit oder ohne Antwort, Zahlen little endian:
  *   01 <len:u32> <crc32:u32> [flags:u8] [ziel:u8]  Beginn. Gleiches Ziel,
  *                       gleiche Laenge und CRC wie ein unterbrochener Upload:
