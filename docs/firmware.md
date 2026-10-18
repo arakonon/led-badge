@@ -129,7 +129,7 @@ Apache-2.0. Wer eine weitere upstream-Datei ändert, ergänzt dort dieselbe Zeil
     TMOS/BLE läuft → Verbindungsabbruch), Füllpakete nach dem Ende ignoriert, Heap-Überlauf behoben
 26. `heap.c` (neu): `_sbrk` mit Grenze (`malloc` liefert NULL statt in den Stack zu wachsen). `bmlist.c`:
     Speicherleck behoben. `ble/setup.c`: BLE-Puffer 251 B × 10, MTU 247. `Link.ld`: `ASSERT` Firmware < 0x30000
-27. `main.c`: Uhr per Versatz (`clock_set_time`), RTC bleibt unangetastet
+27. `main.c`: Uhr per Versatz (`clock_set_time`), RTC bleibt unangetastet. Seit Patch 39 entfernt
 28. `main.c`: Menüpunkt SETTINGS (BRIGHTNESS, SECURITY). `config.c`: Config-Seiten vor dem Schreiben löschen
     (upstream schrieb ohne Löschen, Einstellungen gingen verloren)
 29. `main.c`: BRIGHTNESS mit 6 Stufen 5/12/25/50/75/100 %
@@ -150,6 +150,9 @@ Apache-2.0. Wer eine weitere upstream-Datei ändert, ergänzt dort dieselbe Zeil
     `KEY_SWAP_UPDOWN`. Diagnose `PINSCAN` zeigt KEY1 dauerhaft an
 38. `power.c`: Tastenabfrage vor dem Shutdown aus, eigener `GPIOA_IRQHandler` (nur Flags löschen). Sonst hing der
     Badge nach OFF gelegentlich dunkel und ließ sich nur per RESET wecken
+39. `main.c`, `legacyctrl.c/.h`: CLOCK MODE entfernt, STOPWATCH ist eigener Menüpunkt unter GAMES. Die Uhr
+    ließ sich nur über den alten Upload-Weg stellen und war nach jedem OFF weg (die RTC wird beim Start
+    zurückgesetzt, der interne 32-kHz-Oszillator wäre als Uhr voraussichtlich zu ungenau, nicht gemessen)
 
 ## Erkenntnisse
 

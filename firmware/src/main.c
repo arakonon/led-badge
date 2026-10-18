@@ -45,7 +45,6 @@ enum MODES {
 	MENU = 0,
     NORMAL,
     DOWNLOAD,
-    CLOCK,
 	GAME,
 	POWER_OFF,
     MODES_COUNT,
@@ -56,15 +55,15 @@ static int menu_cursor=0;
 static const char *menu_labels[] = {
 	"ANIMATION",
 	"BT-PAIRING",
-	"CLOCK MODE",
 	"GAMES",
+	"STOPWATCH",
 	"SETTINGS",
 	"OFF"
 };
 #define MENU_IDX_ANIMATION 0
 #define MENU_IDX_BLE       1
-#define MENU_IDX_CLOCK     2
-#define MENU_IDX_GAMES     3
+#define MENU_IDX_GAMES     2
+#define MENU_IDX_STOPWATCH 3
 #define MENU_IDX_SETTINGS  4
 #define MENU_IDX_OFF       5
 
@@ -74,7 +73,6 @@ static const char *menu_labels[] = {
 #define UPLOAD_TICK         (1 << 0)
 #define SCAN_BOOTLD_BTN     (1 << 3)
 #define BLE_NEXT_STEP       (1 << 4)
-#define CLOCK_TICK          (1 << 5)
 #define STOPWATCH_TICK  	(1 << 6)
 #define BLE_OFF_DONE 		(1 << 7)
 #define SOURCE_TICK         (1 << 8)
@@ -91,16 +89,14 @@ static tmosTaskID common_taskid = INVALID_TASK_ID ;
 
 volatile uint16_t fb[LED_COLS] = {0};
 volatile int mode;
-static int clock_active = 0;
 
 __HIGH_CODE
 
 static void mode_setup_normal();
-static void disp_clock();
 static void disp_menu();
 static void menu_up();
 static void menu_down();
-static void enter_clock_submenu();
+static void enter_stopwatch();
 static void disp_stopwatch();
 void return_to_menu();
 static void enter_games_submenu(void);
@@ -151,11 +147,6 @@ static uint16_t common_tasks(tmosTaskID task_id, uint16_t events)
 		return events ^ BLE_NEXT_STEP;
 	}
 	
-	if (events & CLOCK_TICK) {
-		disp_clock();
-		return events ^ CLOCK_TICK;
-	}
-
 	if (events & STOPWATCH_TICK) {
 		sw_centiseconds++;
 		disp_stopwatch();
@@ -332,40 +323,6 @@ static void disp_auth_code(uint16_t code)
 	fb_puts(buf, 4, 8, 2);   // centered on 44-col display, row 2
 }
 
-// Versatz der Uhr gegenueber der RTC in Sekunden (die RTC selbst bleibt
-// unangetastet, sie ist der Zeitgeber von TMOS und BLE)
-static int32_t clock_offset;
-
-static int32_t rtc_seconds_of_day()
-{
-    uint16_t year, month, day, hour, minute, second;
-    RTC_GetTime(&year, &month, &day, &hour, &minute, &second);
-    return hour * 3600 + minute * 60 + second;
-}
-
-void clock_set_time(int hour, int minute, int second)
-{
-    clock_offset = (hour * 3600 + minute * 60 + second - rtc_seconds_of_day()
-                    + 86400) % 86400;
-}
-
-static void disp_clock()
-{
-    int32_t t = (rtc_seconds_of_day() + clock_offset) % 86400;
-    int hour = t / 3600, minute = t / 60 % 60;
-    memset(fb, 0, sizeof(fb));
-
-    char buf[6];
-    buf[0] = '0' + hour / 10;
-    buf[1] = '0' + hour % 10;
-    buf[2] = ':';
-    buf[3] = '0' + minute / 10;
-    buf[4] = '0' + minute % 10;
-    buf[5] = '\0';
-
-    fb_puts(buf, 5, 2, 2);
-}
-
 static void disp_menu()
 {
     memset(fb, 0, sizeof(fb));
@@ -442,11 +399,11 @@ static void menu_select(){
 		#endif
 			}
 			break;
-        case MENU_IDX_CLOCK:
-            enter_clock_submenu();
-            break;
         case MENU_IDX_GAMES:
             enter_games_submenu();
+            break;
+        case MENU_IDX_STOPWATCH:
+            enter_stopwatch();
             break;
         case MENU_IDX_SETTINGS:
             enter_settings_submenu();
@@ -502,14 +459,24 @@ static void sw_reset()
     disp_stopwatch();
 }
 
-static void sw_back()
+/* STOPWATCH (frueher unter CLOCK MODE): KEY1 kurz = Start/Stopp, KEY2 kurz =
+ * auf 0, KEY2 lang zurueck (stoppt sie in return_to_menu) */
+static void enter_stopwatch()
 {
+    stop_all_animation();
     sw_state = SW_STOPPED;
-    tmos_stop_task(common_taskid, STOPWATCH_TICK);
-    enter_clock_submenu();
+    sw_centiseconds = 0;
+    disp_stopwatch();
+    btn_onOnePress(KEY1, sw_startstop);
+    btn_onOnePress(KEY2, sw_reset);
+    btn_onLongPress(KEY1, NULL);
+    btn_onLongPress(KEY2, return_to_menu);
+#if HW_KEY_COUNT == 4
+    auxbtn_onOnePress(KEY3, NULL);
+    auxbtn_onOnePress(KEY4, return_to_menu);
+#endif
 }
 
-// Clock submenu: 0 = Time, 1 = Stopwatch
 /* Untermenues: KEY_UP/KEY_DOWN bewegen den Cursor, ohne Umlauf */
 static int *nav_sel;
 static int nav_count;
@@ -536,42 +503,6 @@ static void nav_bind(int *sel, int count, void (*disp)(void))
     nav_disp = disp;
     btn_onOnePress(KEY_UP, nav_up);
     btn_onOnePress(KEY_DOWN, nav_down);
-}
-
-static int clock_submenu_sel = 0;
-
-static void disp_clock_submenu()
-{
-    memset(fb, 0, sizeof(fb));
-    if (clock_submenu_sel == 0)
-        fb_putchar_small('>', 0, 0);
-    else
-        fb_putchar_small('>', 0, 6);
-
-    fb_puts_small("TIME", 4, 4, 0);
-    fb_puts_small("STOPWATCH", 9, 4, 6);
-}
-
-static void clock_submenu_select()
-{
-    if (clock_submenu_sel == 0) {
-        // Enter Time mode
-        clock_active = 1;
-        tmos_start_reload_task(common_taskid, CLOCK_TICK, 1000000 / 625);
-        btn_onOnePress(KEY1, NULL);
-        btn_onOnePress(KEY2, NULL);
-		btn_onLongPress(KEY1, NULL);
-        btn_onLongPress(KEY2, enter_clock_submenu);
-    } else {
-        // Enter Stopwatch mode
-        sw_state = SW_STOPPED;
-        sw_centiseconds = 0;
-        disp_stopwatch();
-        btn_onOnePress(KEY1, sw_startstop);
-        btn_onOnePress(KEY2, sw_reset);
-		btn_onLongPress(KEY1, NULL);
-        btn_onLongPress(KEY2, sw_back);
-    }
 }
 
 static int security_submenu_sel = 0;  // 0 = ENABLE, 1 = DISABLE 
@@ -809,27 +740,6 @@ static void enter_security_submenu()
     disp_security_submenu();
 }
 
-static void enter_clock_submenu()
-{
-    clock_active = 0;
-    tmos_stop_task(common_taskid, CLOCK_TICK);
-    stop_all_animation();
-    clock_submenu_sel = 0;
-
-    nav_bind(&clock_submenu_sel, 2, disp_clock_submenu);
-#if HW_KEY_COUNT == 4
-	btn_onLongPress(KEY1, NULL);
-    btn_onLongPress(KEY2, NULL);
-    auxbtn_onOnePress(KEY3, clock_submenu_select);
-    auxbtn_onOnePress(KEY4, return_to_menu);
-#else
-    btn_onLongPress(KEY1, clock_submenu_select);
-    btn_onLongPress(KEY2, return_to_menu);
-#endif
-
-    disp_clock_submenu();
-}
-
 // Games submenu: 0 = Life, 1 = Snake, 2 = Flappy, 3 = Pong (4/5 = Flash-/BLE-Test, 6 = ANIM)
 #ifdef FLASHTEST
 #define GAMES_COUNT 7
@@ -910,10 +820,8 @@ void return_to_menu()
 {
     stop_all_animation();
     progress_end();
-    tmos_stop_task(common_taskid, CLOCK_TICK);
     tmos_stop_task(common_taskid, STOPWATCH_TICK);
     sw_state = SW_STOPPED;
-    clock_active = 0;
 
     mode = MENU;
     btn_onOnePress(KEY_UP, menu_up);
@@ -1089,11 +997,9 @@ static void progress_begin(int src)
 {
 	if (progress_src == PROG_NONE) {
 		stop_all_animation();
-		tmos_stop_task(common_taskid, CLOCK_TICK);
 		tmos_stop_task(common_taskid, STOPWATCH_TICK);
 		tmos_stop_task(common_taskid, BLE_OFF_DONE);
 		sw_state = SW_STOPPED;
-		clock_active = 0;
 		btn_onOnePress(KEY1, NULL);
 		btn_onOnePress(KEY2, NULL);
 		btn_onLongPress(KEY1, NULL);
@@ -1172,10 +1078,8 @@ void handle_after_rx()
     if (badge_cfg.reset_rx) {
         SYS_ResetExecute();
     } else {
-        tmos_stop_task(common_taskid, CLOCK_TICK);
         tmos_stop_task(common_taskid, STOPWATCH_TICK);
         sw_state = SW_STOPPED;
-        clock_active = 0;
         stop_all_animation();
         disp_ble_off();
         tmos_start_task(common_taskid, BLE_OFF_DONE, 1500000 / 625);  

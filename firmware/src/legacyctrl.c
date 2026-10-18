@@ -150,11 +150,9 @@ int legacy_ble_rx(uint8_t *val, uint16_t len)
 		char buf[32];
 		int blen = snprintf(buf, sizeof(buf), "BLE: transfer complete\n");
 		cdc_tx_poll((uint8_t *)buf, blen, 10);
-		data_legacy_t *d = (data_legacy_t *)data;
-		// Upstream stellte hier per RTC_InitTime() die RTC. Nach der RTC
-		// laufen aber TMOS und der BLE-Stack, die Verbindung riss dann ab
-		// (sobald noch Fuellpakete folgten). Deshalb nur die Uhr verschieben
-		clock_set_time(d->timestamp[3], d->timestamp[4], d->timestamp[5]);
+		// Upstream stellte hier per RTC_InitTime() die RTC (Uhrzeit aus dem
+		// Header). Nach der RTC laufen aber TMOS und der BLE-Stack, die
+		// Verbindung riss dann ab. CLOCK MODE gibt es nicht mehr
 		data_flatSave(data, data_len);
 		free(data);
 		data = NULL;

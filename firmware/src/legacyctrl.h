@@ -13,7 +13,6 @@ void legacy_reset_auth();                   // called from peripheral.c on disco
 void legacy_bypass_auth();
 int legacy_is_authorized(void);
 
-void clock_set_time(int hour, int minute, int second); // main.c, CLOCK MODE
 // main.c: Fortschritt anzeigen, Empfang fertig (Umwandlung laeuft dann noch)
 void legacy_rx_progress(uint32_t done, uint32_t total);
 void legacy_rx_finished(void);

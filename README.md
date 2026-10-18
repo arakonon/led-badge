@@ -78,7 +78,8 @@ Das geht im Menü und auch aus der Absturzanzeige.
 | KEY2 > 2 s | Bootloader (zum Flashen) |
 
 Menü: **ANIMATION** (zeigt den Speicherinhalt; KEY1 kurz = Pause, KEY2 kurz = Eintrag festhalten bzw.
-nächster), **BT-PAIRING** (Empfang per Bluetooth), **CLOCK MODE** (Uhr), **GAMES** (Life, Snake, Flappy, Pong), **SETTINGS**
+nächster), **BT-PAIRING** (Empfang per Bluetooth), **GAMES** (Life, Snake, Flappy, Pong), **STOPWATCH** (KEY1 kurz =
+Start/Stopp, KEY2 kurz = auf 0), **SETTINGS**
 (Helligkeit in 6 Stufen; Security: Uploads nur mit der angezeigten 4-stelligen PIN; Keys: die Taste kurz
 drücken, die „hoch“ sein soll, je nach Badge liegt KEY1 oben oder unten; Source: Link zum Quellcode als
 Lauftext), **OFF**.
