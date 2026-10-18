@@ -596,13 +596,13 @@ static void security_submenu_select()
 }
 
 /* SETTINGS: 0 = Helligkeit, 1 = Security (PIN fuer Bluetooth-Uploads),
- * 2 = Link zum Quellcode */
-#define SETTINGS_COUNT 3
+ * 2 = Tastenrichtung, 3 = Link zum Quellcode */
+#define SETTINGS_COUNT 4
 static int settings_sel = 0;
 
 static void disp_settings_submenu()
 {
-    static const char *labels[] = { "BRIGHTNESS", "SECURITY", "SOURCE" };
+    static const char *labels[] = { "BRIGHTNESS", "SECURITY", "KEYS", "SOURCE" };
     int item0 = settings_sel / 2 * 2;
 
     memset(fb, 0, sizeof(fb));
@@ -611,6 +611,43 @@ static void disp_settings_submenu()
     if (item0 + 1 < SETTINGS_COUNT)
         fb_puts_small((char *)labels[item0 + 1],
                       strlen(labels[item0 + 1]), 4, 6);
+}
+
+/* KEYS: die Taste kurz druecken, die hoch/heller sein soll. Je nach Badge
+ * liegt KEY1 am Gehaeuse oben oder unten. KEY2 lang (KEY4) bricht ab */
+static void keys_set(int swap)
+{
+    if (badge_cfg.key_swap != swap) {
+        badge_cfg.key_swap = swap;
+        cfg_writeflash_def(&badge_cfg);
+    }
+    enter_settings_submenu();
+}
+
+static void keys_up_key1()
+{
+    keys_set(0);
+}
+
+static void keys_up_key2()
+{
+    keys_set(1);
+}
+
+static void enter_keys()
+{
+    btn_onOnePress(KEY1, keys_up_key1);
+    btn_onOnePress(KEY2, keys_up_key2);
+#if HW_KEY_COUNT == 4
+    auxbtn_onOnePress(KEY3, NULL);
+    auxbtn_onOnePress(KEY4, enter_settings_submenu);
+#else
+    btn_onLongPress(KEY1, NULL);
+    btn_onLongPress(KEY2, enter_settings_submenu);
+#endif
+    memset(fb, 0, sizeof(fb));
+    fb_puts_small("PRESS THE", 9, 0, 0);
+    fb_puts_small("UP KEY", 6, 0, 6);
 }
 
 /* SOURCE: Link zum Repo als Lauftext, KEY2 lang (KEY4) zurueck */
@@ -725,6 +762,8 @@ static void settings_select()
         enter_brightness();
     else if (settings_sel == 1)
         enter_security_submenu();
+    else if (settings_sel == 2)
+        enter_keys();
     else
         enter_source();
 }
@@ -1166,7 +1205,7 @@ static void pinscan(void)
 {
 	uint32_t a0u, b0u, a0d, b0d, au, bu, ad, bd;
 	int hold = 0;
-	char s[8];
+	char s[8] = { 0 };
 
 	memset(fb, 0, sizeof(fb));
 	fb_puts("SCAN", 4, 0, 2);
@@ -1184,8 +1223,11 @@ static void pinscan(void)
 		if (hold > 500) // ca. 3 s
 			reset_jump();
 
-		uint32_t da = (au ^ a0u) | (ad ^ a0d);
+		/* PA1 (KEY1) gesondert: Pegel mit Pull-up/Pull-down als H/L. Ohne externen
+		 * Widerstand in Ruhe "HL", gedrueckt "LL" (gegen GND) bzw. "HH" (gegen VCC) */
+		uint32_t da = ((au ^ a0u) | (ad ^ a0d)) & ~GPIO_Pin_1;
 		uint32_t db = (bu ^ b0u) | (bd ^ b0d);
+		int found = 0;
 		for (int p = 0; p < 40; p++) {
 			int isA = p < 16;
 			int bit = isA ? p : p - 16;
@@ -1203,7 +1245,17 @@ static void pinscan(void)
 			s[n] = 0;
 			memset(fb, 0, sizeof(fb));
 			fb_puts(s, n, 0, 2);
+			found = 1;
 			break;
+		}
+		if (!found) {
+			char a1[6] = { 'A', '1', ' ', (au & GPIO_Pin_1) ? 'H' : 'L',
+					(ad & GPIO_Pin_1) ? 'H' : 'L', 0 };
+			if (memcmp(a1, s, sizeof(a1))) {
+				memcpy(s, a1, sizeof(a1));
+				memset(fb, 0, sizeof(fb));
+				fb_puts(s, 5, 0, 2);
+			}
 		}
 	}
 }
@@ -1284,8 +1336,6 @@ int main()
 #endif
 
 	btn_init();
-	btn_onOnePress(KEY_UP, menu_up);
-	btn_onOnePress(KEY_DOWN, menu_down);
 	btn_onLongPress(KEY1, menu_select);
 
 #if HW_KEY_COUNT == 4
@@ -1297,6 +1347,9 @@ int main()
 	power_init();
 	disp_charging();
 	cfg_init();
+	key1_set_active_high(badge_cfg.key1_high);
+	btn_onOnePress(KEY_UP, menu_up); // Richtung steht erst jetzt fest
+	btn_onOnePress(KEY_DOWN, menu_down);
 	xbm_t spl = {
 		.bits = &(badge_cfg.splash_bm_bits),
 		.w = badge_cfg.splash_bm_w,

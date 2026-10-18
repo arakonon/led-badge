@@ -3,6 +3,7 @@
 
 #include "power.h"
 #include "button.h"
+#include "config.h"
 #include "debug.h"
 #include "leddrv.h"
 
@@ -30,15 +31,33 @@ void reset_jump(void)
 	while (1);
 }
 
+/* Eine Flanke zwischen dem Freigeben des Interrupts und dem Shutdown (z. B.
+ * Ladestecker) landete im Standard-Handler des SDK, einer Endlosschleife:
+ * Badge dunkel, keine Taste, kein Wecken mehr */
+__INTERRUPT
+__HIGH_CODE
+void GPIOA_IRQHandler(void)
+{
+	GPIOA_ClearITFlagBit(0xFFFF);
+}
+
 void poweroff()
 {
+	// Tastenabfrage aus: sie schaltet den Pull an KEY1 um, das waere eine Weckflanke
+	PFIC_DisableIRQ(TMR3_IRQn);
+
+	// zuletzt erkannte KEY1-Richtung merken, falls OFF ohne KEY1 kommt (BLE)
+	if (badge_cfg.key1_high != key1_active_high()) {
+		badge_cfg.key1_high = key1_active_high();
+		cfg_writeflash_def(&badge_cfg);
+	}
+
 	// Stop wasting energy
 	GPIOA_ModeCfg(GPIO_Pin_All, GPIO_ModeIN_Floating);
 	GPIOB_ModeCfg(GPIO_Pin_All, GPIO_ModeIN_Floating);
 
 	// Configure wake-up
-	GPIOA_ModeCfg(KEY1_PIN, KEY1_INPUT_MODE);
-	GPIOA_ITModeCfg(KEY1_PIN, KEY1_WAKE_EDGE);
+	key1_wake_cfg();
 	GPIOA_ModeCfg(CHARGE_STT_PIN, GPIO_ModeIN_PU);
 	GPIOA_ITModeCfg(CHARGE_STT_PIN, GPIO_ITMode_FallEdge);
 	DelayMs(5);

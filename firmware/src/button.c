@@ -18,9 +18,71 @@ static tmosTaskID button_task_id = INVALID_TASK_ID;
 #define BTN_PRESS (1 << 0)
 static uint16_t btn_task(tmosTaskID, uint16_t);
 
+/* KEY1 (PA1) hat auf keiner der Platinen einen externen Widerstand. Losgelassen
+ * folgt der Pin dem internen Pull (Pull-up H, Pull-down L), gedrueckt zwingt
+ * der Taster ihn auf GND bzw. VCC und beide Messungen sind gleich. Daraus folgt
+ * auch die Richtung, sie bestimmt den Ruhe-Pull und die Weckflanke */
+static volatile uint8_t key1_high; // 1 = KEY1 schaltet gegen VCC
+#define KEY1_SETTLE_US (5) // interner Pull, nur Pin- und Leiterbahnkapazitaet
+
+__HIGH_CODE
+static void key1_pull(int up)
+{
+	// TMR0 (LED-Scan) aendert dieselben Port-Register per Read-Modify-Write
+	uint32_t t0 = PFIC_GetStatusIRQ(TMR0_IRQn);
+	PFIC_DisableIRQ(TMR0_IRQn);
+	if (up) {
+		R32_PA_PD_DRV &= ~KEY1_PIN;
+		R32_PA_PU |= KEY1_PIN;
+	} else {
+		R32_PA_PU &= ~KEY1_PIN;
+		R32_PA_PD_DRV |= KEY1_PIN;
+	}
+	if (t0)
+		PFIC_EnableIRQ(TMR0_IRQn);
+}
+
+__HIGH_CODE
+int key1_down(void)
+{
+	// keine Tastenabfrage (TMR3) mitten in einer Messung aus dem Hauptkontext
+	uint32_t t3 = PFIC_GetStatusIRQ(TMR3_IRQn);
+	PFIC_DisableIRQ(TMR3_IRQn);
+	key1_pull(1);
+	mDelayuS(KEY1_SETTLE_US);
+	int up = GPIOA_ReadPortPin(KEY1_PIN) != 0;
+	key1_pull(0);
+	mDelayuS(KEY1_SETTLE_US);
+	int down = GPIOA_ReadPortPin(KEY1_PIN) != 0;
+	if (up == down)
+		key1_high = up;
+	key1_pull(!key1_high);
+	if (t3)
+		PFIC_EnableIRQ(TMR3_IRQn);
+	return up == down;
+}
+
+int key1_active_high(void)
+{
+	return key1_high;
+}
+
+void key1_set_active_high(int high)
+{
+	key1_high = !!high;
+	key1_pull(!key1_high);
+}
+
+void key1_wake_cfg(void)
+{
+	GPIOA_ModeCfg(KEY1_PIN, key1_high ? GPIO_ModeIN_PD : GPIO_ModeIN_PU);
+	GPIOA_ITModeCfg(KEY1_PIN, key1_high ? GPIO_ITMode_RiseEdge
+					    : GPIO_ITMode_FallEdge);
+}
+
 void btn_init()
 {
-	GPIOA_ModeCfg(KEY1_PIN, KEY1_INPUT_MODE);
+	GPIOA_ModeCfg(KEY1_PIN, key1_high ? GPIO_ModeIN_PD : GPIO_ModeIN_PU);
 	GPIOB_ModeCfg(KEY2_PIN, GPIO_ModeIN_PU);
 
 	TMR3_TimerInit(FREQ_SYS/BUTTON_SCAN_FREQ);

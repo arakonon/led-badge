@@ -13,8 +13,8 @@ Eigene Videos, GIFs, Bilder, Texte und gemalte Animationen per Bluetooth auf ein
 
 ## Voraussetzungen
 
-- **Badge mit Platine B1144C** (Chip WCH CH582M, USB-C, 2 Tasten). Andere Varianten brauchen andere
-  Build-Optionen, siehe `docs/firmware.md`
+- **Badge mit Platine B1144C** (Chip WCH CH582M, USB-C, 2 Tasten), getestet mit `B1144C_260404` und
+  `B1144C_250901`. Andere Varianten brauchen andere Build-Optionen, siehe `docs/firmware.md`
 - **macOS** (getestet) oder **Linux** (vorbereitet, aber noch ungetestet, siehe [Linux](#linux)), jeweils mit
   Bluetooth. Zum Flashen ein USB-C-Kabel
 - Python 3 (getestet mit 3.14), [ffmpeg](https://ffmpeg.org) für Videos (macOS: `brew install ffmpeg`)
@@ -72,15 +72,16 @@ Das geht im Menü und auch aus der Absturzanzeige.
 
 | Taste | Wirkung |
 |---|---|
-| KEY2 kurz / KEY1 kurz | im Menü hoch / runter |
+| KEY2 kurz / KEY1 kurz | im Menü hoch / runter (umstellbar unter SETTINGS → KEYS) |
 | KEY1 lang (0,5 s) | auswählen |
 | KEY2 lang (1 s) | zurück |
 | KEY2 > 2 s | Bootloader (zum Flashen) |
 
 Menü: **ANIMATION** (zeigt den Speicherinhalt; KEY1 kurz = Pause, KEY2 kurz = Eintrag festhalten bzw.
 nächster), **BT-PAIRING** (Empfang per Bluetooth), **CLOCK MODE** (Uhr), **GAMES** (Life, Snake, Flappy, Pong), **SETTINGS**
-(Helligkeit in 6 Stufen; Security: Uploads nur mit der angezeigten 4-stelligen PIN; Source: Link zum
-Quellcode als Lauftext), **OFF**.
+(Helligkeit in 6 Stufen; Security: Uploads nur mit der angezeigten 4-stelligen PIN; Keys: die Taste kurz
+drücken, die „hoch“ sein soll, je nach Badge liegt KEY1 oben oder unten; Source: Link zum Quellcode als
+Lauftext), **OFF**.
 
 ## Inhalte senden
 

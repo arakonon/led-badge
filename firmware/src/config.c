@@ -11,9 +11,13 @@
 
 #include "ISP583.h"
 #include <stdlib.h>
+#include <stddef.h>
 
 #define CFG_SIZE sizeof(badge_cfg_t)
 #define CFG_DEF_FLASH_OFFS (EEPROM_MAX_SIZE - CFG_SIZE - 1) // Default offset
+// Config bis Patch 36: ohne key_swap/key1_high/mark, liegt 3 Byte weiter hinten
+#define CFG_OLD_SIZE (offsetof(badge_cfg_t, key_swap) + 1)
+#define CFG_OLD_FLASH_OFFS (EEPROM_MAX_SIZE - CFG_OLD_SIZE - 1)
 
 badge_cfg_t badge_cfg;
 
@@ -38,6 +42,9 @@ void cfg_fallback()
 
 	badge_cfg.reset_rx = FALSE;
 	badge_cfg.ble_security = 0;  // insecure by default
+	badge_cfg.key_swap = 1;
+	badge_cfg.key1_high = 0;
+	badge_cfg.mark = CFG_MARK;
 }
 
 void cfg_update_crc(badge_cfg_t *cfg)
@@ -54,7 +61,7 @@ int cfg_writeflash(uint16_t flash_offs, badge_cfg_t *cfg)
 	}
 	cfg_update_crc(&badge_cfg);
 	// DataFlash muss vor dem Schreiben geloescht sein (Seiten zu 256 B),
-	// upstream schrieb direkt drueber. Die Config liegt am Ende (0x7ED7..),
+	// upstream schrieb direkt drueber. Die Config liegt am Ende (0x7ED4..),
 	// die Seiten ab 0x7E00 enthalten sonst nichts (alte Nachrichten sind
 	// durch den RAM beim Empfang auf wenige KB begrenzt)
 	uint16_t first = flash_offs & ~(EEPROM_PAGE_SIZE - 1);
@@ -89,7 +96,17 @@ void cfg_init()
 {
 	badge_cfg_t cfg;
 	int r = cfg_readflash_def(&cfg);
-	if (r) {
+	if (!r && cfg.mark != CFG_MARK)
+		r = -1; // alte Config, die zufaellig auch hier die CRC erfuellt
+	if (r && !EEPROM_READ(CFG_OLD_FLASH_OFFS, &cfg, CFG_OLD_SIZE)
+	    && !crc_cal((uint8_t *)&cfg, CFG_OLD_SIZE)) {
+		// alte Config uebernehmen, Tasten wie bisher fest eingestellt
+		cfg.key_swap = 1;
+		cfg.key1_high = 0;
+		cfg.mark = CFG_MARK;
+		memcpy(&badge_cfg, &cfg, CFG_SIZE);
+		PRINT("configuration migrated\n");
+	} else if (r) {
 		cfg_fallback();
 		PRINT("configuration falling back: %02x\n", r);
 	} else {

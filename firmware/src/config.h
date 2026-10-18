@@ -1,3 +1,4 @@
+/* Geaendert fuer led-badge, Liste der Aenderungen: docs/firmware.md */
 #ifndef __CONFIG_H__
 #define __CONFIG_H__
 
@@ -10,6 +11,8 @@
 
 #define SPLASH_MAX_WIDTH (48) // pixels
 #define SPLASH_MAX_HEIGHT (44) // pixels
+#define CFG_MARK (0x4B)
+
 #define SPLASH_MAX_SIZE (ALIGN_1BYTE(SPLASH_MAX_WIDTH) * SPLASH_MAX_HEIGHT)
 
 typedef struct {
@@ -29,6 +32,9 @@ typedef struct {
 	uint16_t splash_speedT;
 	uint8_t reset_rx; // Reset after bitmap received
 	uint8_t ble_security;  // 1 = require PIN for BLE transfers, 0 = open
+	uint8_t key_swap;   // 1 = KEY2 hoch, KEY1 runter (KEY1 unten am Gehaeuse)
+	uint8_t key1_high;  // zuletzt erkannt: KEY1 schaltet gegen VCC (Weckflanke)
+	uint8_t mark;       // CFG_MARK, an dieser Stelle stand vorher ble_security (0/1)
 
 	uint8_t crc;
 } __attribute__((packed)) badge_cfg_t;

@@ -3,6 +3,7 @@
 #define __BUTTON_H__
 
 #include "CH58x_common.h"
+#include "config.h"
 
 enum keys {
 	KEY1 = 0,
@@ -15,30 +16,22 @@ enum keys {
 #define KEY2_PIN (GPIO_Pin_22) // PB
 #define KEY1_PIN (GPIO_Pin_1) // PA
 
-#ifdef KEY1_ACTIVE_LOW // KEY1 schaltet gegen GND (z. B. B1144C, USB-C mit RESET-Taster)
-#define KEY1_IS_DOWN()		(!GPIOA_ReadPortPin(KEY1_PIN))
-#define KEY1_INPUT_MODE		GPIO_ModeIN_PU
-#define KEY1_WAKE_EDGE		GPIO_ITMode_FallEdge
-#else
-#define KEY1_IS_DOWN()		(GPIOA_ReadPortPin(KEY1_PIN))
-#define KEY1_INPUT_MODE		GPIO_ModeIN_PD
-#define KEY1_WAKE_EDGE		GPIO_ITMode_RiseEdge
-#endif
+/* KEY1 schaltet je nach Platine gegen GND (B1144C_260404) oder gegen VCC
+ * (B1144C_250901, wie upstream erwartet), key1_down() erkennt beides */
+int key1_down(void);
+int key1_active_high(void);
+void key1_set_active_high(int high);
+void key1_wake_cfg(void);
 
-/* Richtungstasten (hoch/heller bzw. runter/dunkler). KEY_SWAP_UPDOWN tauscht
- * sie, z. B. wenn KEY1 am Gehaeuse unten liegt. Auswaehlen (KEY1 lang),
- * Zurueck (KEY2 lang) und der Bootloader (KEY2) bleiben unveraendert */
-#ifdef KEY_SWAP_UPDOWN
-#define KEY_UP			KEY2
-#define KEY_DOWN		KEY1
-#else
-#define KEY_UP			KEY1
-#define KEY_DOWN		KEY2
-#endif
+/* Richtungstasten (hoch/heller bzw. runter/dunkler), per SETTINGS -> KEYS
+ * waehlbar (badge_cfg.key_swap). Auswaehlen (KEY1 lang), Zurueck (KEY2 lang)
+ * und der Bootloader (KEY2) bleiben unveraendert */
+#define KEY_UP			(badge_cfg.key_swap ? KEY2 : KEY1)
+#define KEY_DOWN		(badge_cfg.key_swap ? KEY1 : KEY2)
 
 #define isPressed(key) 		((key) ? \
 				!GPIOB_ReadPortPin(KEY2_PIN) : \
-				KEY1_IS_DOWN())
+				key1_down())
 
 void btn_onOnePress(int key, void (*handler)(void));
 void btn_onLongPress(int key, void (*handler)(void));

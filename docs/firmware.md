@@ -7,9 +7,11 @@ Basis von upstream-Commit **`b2137f0`** plus den eigenen Änderungen unten. Ziel
 ## Hardware
 
 - Platine `B1144C_260404`: USB-C, 2 Tasten, RESET-Taster innen (nur Soft-Reset), Akku 280 mAh fest verlötet
+- Platine `B1144C_250901`: gleich bis auf KEY1, der dort gegen VCC schaltet (wie upstream erwartet). Die Firmware
+  erkennt das selbst (Patch 37), nur die Tastenrichtung wird einmal unter SETTINGS → KEYS eingestellt
 - **CH582M** (RISC-V, BLE). Bootloader BTVER 02.40, Leseschutz ab Werk an → die Original-Firmware lässt sich
   **nicht sichern**, sie ist nach dem ersten Flashen weg
-- Pins: KEY1 = PA1 (active-low), KEY2 = PB22 (active-low, zugleich Boot-Pin), Ladestatus PA0 (low = lädt),
+- Pins: KEY1 = PA1 (je nach Platine gegen GND oder VCC, kein externer Widerstand), KEY2 = PB22 (active-low, zugleich Boot-Pin), Ladestatus PA0 (low = lädt),
   Akku-ADC PA5, LED-Charlieplexing in `src/leddrv.c` (T-Pin auf PB6, weil PB23 der RESET-Pin ist)
 - USB im Normalbetrieb geht nicht (upstream #152, auch mit offiziellen Builds). Der USB-Bootloader geht
 
@@ -26,9 +28,9 @@ Build-Optionen (als `-D…` an `build_firmware.sh`, eigener Build-Ordner je Vari
 
 | Option | Wirkung |
 |---|---|
-| `LED_PIN_T_B6`, `KEY1_ACTIVE_LOW`, `KEY_SWAP_UPDOWN` | immer gesetzt, Anpassung an B1144C |
+| `LED_PIN_T_B6` | immer gesetzt, Anpassung an B1144C |
 | `-DFLASHTEST=1` | Testmenü GAMES → FTEST, BLETEST, ANIM (Messungen Flash/BLE). **Überschreibt den Animationsspeicher** |
-| `-DPINSCAN=1` | Diagnose: zeigt den freien Pin an, der sich ändert (U/D = Pull-up/-down) |
+| `-DPINSCAN=1` | Diagnose: zeigt den freien Pin an, der sich ändert (U/D = Pull-up/-down). Sonst KEY1 als `A1` mit dem Pegel bei Pull-up und Pull-down: `HL` = losgelassen, `LL` = gedrückt gegen GND, `HH` = gedrückt gegen VCC |
 | `-DDRVTEST=1` | Diagnose: KEY1 lang schaltet LED-Treiber-/Timing-Varianten durch |
 
 Hinweise: Nach Änderungen an `Link.ld` linkt make nicht neu (vorher die `.elf` löschen). Der Linker prüft per
@@ -51,7 +53,7 @@ Akku ist fest verlötet. Das Überbrücken von C3 erzwingt den Neustart. Ab Patc
 Software sauber in den Bootloader.
 
 EEPROM (DataFlash, 32 KB) nur lesen: `tools/dump_eeprom.sh`. Layout: 0x0000 „wang“-Header und Bitmaps des alten
-Wegs, Config am Ende (0x7ED7–0x7FFE, 296 B).
+Wegs, Config am Ende (0x7ED4–0x7FFE, 299 B; bis Patch 36 ab 0x7ED7, 296 B).
 
 **Absturzanzeige:** Bei einem HardFault zeigt der Badge `C` = mcause und `P` = mepc, KEY1 schaltet auf
 `T` = mtval und `S` = sp. Auflösen: `riscv-none-elf-addr2line -e firmware/build/b1144c/badgemagic-ch582.elf <P>`.
@@ -94,7 +96,8 @@ Apache-2.0. Wer eine weitere upstream-Datei ändert, ergänzt dort dieselbe Zeil
    und verwirft das Attribut sonst stillschweigend)
 2. `leddrv.c`: Option `LED_PIN_T_B6` (= upstream-PR #193)
 3. `main.c`: TMR0 `/6` statt `/2` → ca. 136 Hz statt 45 Hz Bildrate (upstream flimmert sichtbar)
-4. `button.c/.h`, `power.c`: Option `KEY1_ACTIVE_LOW` (KEY1 schaltet gegen GND, upstream erwartet active-high)
+4. `button.c/.h`, `power.c`: Option `KEY1_ACTIVE_LOW` (KEY1 schaltet gegen GND, upstream erwartet active-high).
+   Seit Patch 37 automatisch
 5. `legacyctrl.c`: upstream-PR #198 (BLE-Uploads bei SECURITY = aus wurden abgelehnt, #190)
 6. `Link.ld`: `.noinit` (BLE-`MEM_BUF`) explizit vor `end`, der neue ld legte es sonst in den Heap
 7. OFF (#203): auf das Loslassen von KEY1 warten, vorgemerkte GPIO-IRQ-Flags löschen. Laden weckt den Badge
@@ -130,7 +133,8 @@ Apache-2.0. Wer eine weitere upstream-Datei ändert, ergänzt dort dieselbe Zeil
 28. `main.c`: Menüpunkt SETTINGS (BRIGHTNESS, SECURITY). `config.c`: Config-Seiten vor dem Schreiben löschen
     (upstream schrieb ohne Löschen, Einstellungen gingen verloren)
 29. `main.c`: BRIGHTNESS mit 6 Stufen 5/12/25/50/75/100 %
-30. `button.h`, `main.c`, `pong.c`: Option `KEY_SWAP_UPDOWN`, Untermenüs richtungsabhängig ohne Umlauf
+30. `button.h`, `main.c`, `pong.c`: Option `KEY_SWAP_UPDOWN`, Untermenüs richtungsabhängig ohne Umlauf.
+    Seit Patch 37 per Menü
 31. Diagnosefelder aus `store_status_t` entfernt
 32. `life.c/.h` (neu): GAMES → LIFE, Game of Life 44 × 11 als Torus mit Stillstand-/Zykluserkennung und
     Zufallsflecken
@@ -139,6 +143,13 @@ Apache-2.0. Wer eine weitere upstream-Datei ändert, ergänzt dort dieselbe Zeil
 35. `main.c`: LIFE steht unter GAMES an erster Stelle
 36. `main.c`: SETTINGS → SOURCE zeigt den Repo-Link als Lauftext (`SOURCE_URL`, per `-DSOURCE_URL='"..."'`
     änderbar). `fb_putchar()` schneidet links ab
+37. Beide Platinen mit einer Firmware. `button.c/.h`: KEY1 wird je Abfrage einmal mit Pull-up und einmal mit
+    Pull-down gelesen, gleich = gedrückt; daraus folgt auch die Richtung (Ruhe-Pull, Weckflanke in `power.c`).
+    `config.c/.h`: Felder `key_swap`, `key1_high` und Kennbyte `mark`, alte Config wird übernommen. `main.c`:
+    SETTINGS → KEYS (Taste drücken, die hoch sein soll). Ersetzt die Optionen `KEY1_ACTIVE_LOW` und
+    `KEY_SWAP_UPDOWN`. Diagnose `PINSCAN` zeigt KEY1 dauerhaft an
+38. `power.c`: Tastenabfrage vor dem Shutdown aus, eigener `GPIOA_IRQHandler` (nur Flags löschen). Sonst hing der
+    Badge nach OFF gelegentlich dunkel und ließ sich nur per RESET wecken
 
 ## Erkenntnisse
 
@@ -156,5 +167,8 @@ Apache-2.0. Wer eine weitere upstream-Datei ändert, ergänzt dort dieselbe Zeil
   Wiederholung. Bad Apple (6572 Bilder, 3:39 min) = 64.750 B, also 9,9 B/Bild; lzma wäre nur ca. 10 % kleiner.
   Vergleich der Verfahren: `tools/dev/codec_study.py` (entfernt, in der Git-History bis Commit ac79cdb)
 - RAM: Heap + Stack ca. 6,6 KB frei (BLE-Puffer 8 KB)
+- Nicht belegte Interrupt-Handler des SDK sind Endlosschleifen (`j .`). Wer einen Interrupt freigibt, braucht
+  einen eigenen Handler. Das Umschalten eines Pulls ist für die GPIO-Flankenerkennung eine echte Flanke
+- Code-Flash: Die Firmware belegt ca. 190 KB von 192 KB (0x30000), viel Platz ist nicht mehr
 - Tempo des alten Wegs: Takt = 200 ms − 25 ms × (Tempo − 1), im Modus Animation steht jedes 44 px breite
   Bild 5 Takte

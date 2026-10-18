@@ -9,8 +9,10 @@ neue Dateien `/* Neu fuer led-badge, Apache-2.0 wie die uebrige Firmware (siehe 
 
 ## Stand (18.10.2026)
 
-- Auf dem Badge: `firmware/build/b1144c/badgemagic-ch582.bin` (Standard-Build, Patches 1–36, ohne FLASHTEST),
-  SECURITY aus, im Speicher Testinhalte. Alles am Badge bestätigt. Identisch mit `release/badgemagic-b1144c.bin`
+- Zwei Badges: Platine `B1144C_260404` (KEY1 gegen GND) und `B1144C_250901` (KEY1 gegen VCC). Auf beiden
+  `firmware/build/b1144c/badgemagic-ch582.bin` (Standard-Build, Patches 1–38, ohne FLASHTEST), am Badge bestätigt
+  inkl. KEYS und vieler Aus/An-Runden. Identisch mit `release/badgemagic-b1144c.bin`. Auf dem ersten Badge
+  SECURITY aus, im Speicher Testinhalte
 - Offen/bewusst nicht weiter verfolgt: USB im Normalbetrieb (#152, bräuchte einen USB-UART-Adapter)
 - Upstream-PR fossasia/badgemagic-firmware#205 „Build with mainline GCC“ (18.10.2026, von arakonon, Commits mit
   noreply-Adresse). Lokaler Klon: `~/Desktop/Programmier Stuff/RandomRepos/badgemagic-firmware-pr`, Remote `fork` = arakonon/badgemagic-firmware.
