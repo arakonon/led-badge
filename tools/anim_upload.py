@@ -10,6 +10,12 @@ der Upload läuft dort weiter, wo er aufgehört hat.
     ~/led-badge/.venv/bin/python ~/led-badge/tools/anim_upload.py clip.mp4 zweites.anim:3
     ~/led-badge/.venv/bin/python ~/led-badge/tools/anim_upload.py clip.mp4 --fit crop --every 2
     ~/led-badge/.venv/bin/python ~/led-badge/tools/anim_upload.py a.anim b.anim --bundle-out paket.bndl
+    ~/led-badge/.venv/bin/python ~/led-badge/tools/anim_upload.py logo.anim --target boot
+    ~/led-badge/.venv/bin/python ~/led-badge/tools/anim_upload.py --clear charge
+
+--target boot/charge: eigenes Start- bzw. Ladebild (je 8 KB, eine Animation). Das Startbild läuft beim
+Einschalten einmal durch, das Ladebild in Schleife neben der Akkuanzeige (nur Spalten 16–43 sichtbar).
+--clear boot/charge stellt das Standardbild wieder her.
 
 Eingaben: .anim-Dateien (tools/anim_codec.py) oder Videos/GIFs (werden hier umgewandelt).
 „datei:3“ = diesen Eintrag 3-mal abspielen, bevor der nächste kommt.
@@ -28,20 +34,27 @@ from pathlib import Path
 SERVICE_ADV = "0000fee0-0000-1000-8000-00805f9b34fb"  # wirbt das Badge immer mit
 LEGACY_CHAR = "0000fee1-0000-1000-8000-00805f9b34fb"  # PIN geht hierhin
 UPLOAD_CHAR = "0000f071-0000-1000-8000-00805f9b34fb"
-CAPACITY = 0x40000 - 256
+CAPACITY = 0x3C000 - 256          # Animationen (STORE_CAP)
+SPRITE_CAPACITY = 0x2000 - 256    # Start- und Ladebild (SPRITE_CAP)
+TARGETS = {"anim": 0, "boot": 1, "charge": 2}
+TARGET_NAMES = {0: "Animationen", 1: "Startbild", 2: "Ladebild"}
 MAX_ITEMS = 32
 BUNDLE_HEAD = struct.Struct("<4sHH")
 ITEM = struct.Struct("<IIHH")
 ANIM_HEAD = struct.Struct("<4sHHII")
-STATUS = struct.Struct("<4B4I2HB2H")
+STATUS = struct.Struct("<4B4I2HBB")
 STATUS_FIELDS = ("proto", "state", "err", "busy", "received", "total", "capacity", "crc",
-                 "mtu", "interval", "last", "step_max", "rx_done")
+                 "mtu", "interval", "last", "target")
 STATES = {0: "bereit", 1: "empfängt", 2: "prüft", 3: "fertig", 4: "Fehler"}
 ERRORS = {0: "ok", 1: "zu groß", 2: "Flash-Fehler", 3: "CRC falsch", 4: "Inhaltsverzeichnis ungültig",
           5: "Badge beschäftigt (wandelt gerade alte Daten um)",
           6: "Badge verlangt die PIN (SECURITY an): die 4-stellige Zahl vom Badge angeben",
           7: "Befehl passt nicht zum Zustand"}
 ST_RX, ST_VERIFY, ST_DONE, ST_ERROR = 1, 2, 3, 4
+
+
+def capacity(target):
+    return CAPACITY if target == TARGETS["anim"] else SPRITE_CAPACITY
 
 
 def anim_info(data):
@@ -89,7 +102,8 @@ def load_item(spec, a):
 
 
 def status(raw):
-    return dict(zip(STATUS_FIELDS, STATUS.unpack(bytes(raw[:STATUS.size]))))
+    # ältere Firmware liefert weniger Felder (z. B. ohne target): mit 0 auffüllen
+    return dict(zip(STATUS_FIELDS, STATUS.unpack(bytes(raw[:STATUS.size]).ljust(STATUS.size, b"\0"))))
 
 
 async def find_badge(timeout):
@@ -121,22 +135,26 @@ def frames_to_anim(frames, frame_us):
     return encode(cols, int(round(frame_us)))
 
 
-async def upload_once(dev, data, crc, pin, log, progress):
+async def _connect_char(client, pin):
+    char = client.services.get_characteristic(UPLOAD_CHAR)
+    if char is None:
+        raise UploadError("Badge hat den Upload-Dienst 0xF071 nicht – läuft die Open-Source-Firmware?")
+    if pin:
+        pkt = pin_packet(pin)
+        try:
+            await client.write_gatt_char(LEGACY_CHAR, pkt, response=True)
+        except Exception:  # falsche PIN: Badge antwortet mit Fehler
+            raise UploadError("PIN falsch – bitte die Zahl verwenden, die der Badge gerade anzeigt")
+    return char
+
+
+async def upload_once(dev, data, crc, pin, log, progress, target=0):
     """Ein Verbindungsversuch. True = fertig."""
     from bleak import BleakClient
     async with BleakClient(dev) as client:
-        char = client.services.get_characteristic(UPLOAD_CHAR)
-        if char is None:
-            raise UploadError("Badge hat den Upload-Dienst 0xF071 nicht – läuft die Open-Source-Firmware?")
-        if pin:
-            pkt = pin_packet(pin)
-            try:
-                await client.write_gatt_char(LEGACY_CHAR, pkt, response=True)
-            except Exception:  # falsche PIN: Badge antwortet mit Fehler
-                raise UploadError("PIN falsch – bitte die Zahl verwenden, die der Badge gerade anzeigt")
-
+        char = await _connect_char(client, pin)
         try:
-            await client.write_gatt_char(char, struct.pack("<BIIB", 1, len(data), crc, 1), response=True)
+            await client.write_gatt_char(char, struct.pack("<BIIBB", 1, len(data), crc, 1, target), response=True)
         except Exception as e:
             st = status(await client.read_gatt_char(char))
             if st["last"]:
@@ -145,6 +163,9 @@ async def upload_once(dev, data, crc, pin, log, progress):
         st = status(await client.read_gatt_char(char))
         if st["last"]:
             raise UploadError("Badge lehnt den Upload ab: %s" % ERRORS.get(st["last"], st["last"]))
+        if st["target"] != target:
+            # alte Firmware kennt kein Ziel und hätte in die Animationen geschrieben
+            raise UploadError("Die Firmware auf dem Badge kennt Start-/Ladebild noch nicht – bitte aktualisieren")
         if st["state"] == ST_DONE and st["crc"] == crc and st["total"] == len(data):
             log("Badge hat genau diesen Inhalt schon.")
             return True
@@ -209,7 +230,7 @@ def _print_progress(done, total, kbs):
         print("  %6.1f / %.1f KB  %5.1f KB/s" % (done / 1024, total / 1024, kbs), flush=True)
 
 
-async def upload_async(data, pin=None, retries=5, timeout=30, log=print, progress=_print_progress):
+async def upload_async(data, pin=None, retries=5, timeout=30, log=print, progress=_print_progress, target=0):
     crc = zlib.crc32(data)
     for attempt in range(1, retries + 1):
         log("Suche Badge …")
@@ -217,8 +238,11 @@ async def upload_async(data, pin=None, retries=5, timeout=30, log=print, progres
         if not dev:
             raise UploadError("Kein Badge gefunden – am Badge BT-PAIRING gewählt?")
         try:
-            if await upload_once(dev, data, crc, pin, log, progress):
-                log("FERTIG: Speicher gültig, CRC %08X. Am Badge ANIMATION wählen." % crc)
+            if await upload_once(dev, data, crc, pin, log, progress, target):
+                log("FERTIG: Speicher gültig, CRC %08X. %s" % (crc, {
+                    0: "Am Badge ANIMATION wählen.",
+                    1: "Erscheint beim nächsten Einschalten.",
+                    2: "Erscheint, wenn der Badge am USB eingeschaltet wird."}[target]))
                 return
         except UploadError:
             raise
@@ -238,8 +262,29 @@ async def read_status(timeout=30):
 
 
 def upload(data, **kw):
-    """Paket (build_bundle) per BLE hochladen, mit Fortsetzen bei Abbruch."""
+    """Paket (build_bundle) per BLE hochladen, mit Fortsetzen bei Abbruch. target: TARGETS"""
     asyncio.run(upload_async(data, **kw))
+
+
+async def clear_async(target, pin=None, timeout=30):
+    from bleak import BleakClient
+    dev = await find_badge(timeout)
+    if not dev:
+        raise UploadError("Kein Badge gefunden – am Badge BT-PAIRING gewählt?")
+    async with BleakClient(dev) as client:
+        char = await _connect_char(client, pin)
+        try:
+            await client.write_gatt_char(char, bytes([4, target]), response=True)
+        except Exception as e:
+            raise UploadError("Badge kennt das Zurücksetzen nicht (Firmware zu alt?): %s" % e)
+        st = status(await client.read_gatt_char(char))
+        if st["last"]:
+            raise UploadError("Badge lehnt ab: %s" % ERRORS.get(st["last"], st["last"]))
+
+
+def clear(target, **kw):
+    """Start- oder Ladebild entfernen, der Badge zeigt wieder das Standardbild."""
+    asyncio.run(clear_async(target, **kw))
 
 
 def main():
@@ -247,6 +292,9 @@ def main():
     p.add_argument("files", nargs="*", help=".anim oder Video, optional :N für N Wiederholungen")
     p.add_argument("--status", action="store_true", help="nur den Zustand des Badges anzeigen")
     p.add_argument("--bundle-out", help="Paket nur in diese Datei schreiben, nicht senden")
+    p.add_argument("--target", choices=TARGETS, default="anim",
+                   help="anim = Animationen (Standard), boot = Startbild, charge = Ladebild")
+    p.add_argument("--clear", choices=("boot", "charge"), help="Start-/Ladebild auf Standard zurücksetzen")
     p.add_argument("--pin", help="PIN vom Badge, wenn SECURITY an ist")
     p.add_argument("--retries", type=int, default=5, help="Neu verbinden bei Abbruch (Standard 5)")
     p.add_argument("--ble-timeout", type=int, default=30)
@@ -264,25 +312,36 @@ def main():
         except UploadError as e:
             sys.exit(str(e))
         print("Zustand %s, Fehler: %s, %d/%d B, Kapazität %d B, MTU %d, Intervall %.2f ms, "
-              "längster Hintergrundschritt %.1f ms, Abschluss alter Upload %.1f ms%s"
+              "%s"
               % (STATES.get(st["state"], st["state"]), ERRORS.get(st["err"], st["err"]), st["received"],
-                 st["total"], st["capacity"], st["mtu"], st["interval"] * 1.25, st["step_max"] * 0.625, st["rx_done"] * 0.625,
+                 st["total"], st["capacity"], st["mtu"], st["interval"] * 1.25,
                  ", wandelt gerade um" if st["busy"] else ""))
+        return
+    if a.clear:
+        try:
+            clear(TARGETS[a.clear], pin=a.pin, timeout=a.ble_timeout)
+        except UploadError as e:
+            sys.exit(str(e))
+        print("%s zurückgesetzt." % TARGET_NAMES[TARGETS[a.clear]])
         return
     if not a.files:
         p.error("mindestens eine Datei angeben")
+    target = TARGETS[a.target]
+    if target and len(a.files) != 1:
+        p.error("Start-/Ladebild: genau eine Datei")
     print("Einträge:")
     bundle = build_bundle([load_item(f, a) for f in a.files])
+    cap = capacity(target)
     print("Paket: %d B von %d B (%.0f %%), CRC32 %08X"
-          % (len(bundle), CAPACITY, 100 * len(bundle) / CAPACITY, zlib.crc32(bundle)))
-    if len(bundle) > CAPACITY:
+          % (len(bundle), cap, 100 * len(bundle) / cap, zlib.crc32(bundle)))
+    if len(bundle) > cap:
         sys.exit("Zu groß für den Speicher des Badges")
     if a.bundle_out:
         Path(a.bundle_out).write_bytes(bundle)
         print("Geschrieben: %s" % a.bundle_out)
         return
     try:
-        upload(bundle, pin=a.pin, retries=a.retries, timeout=a.ble_timeout)
+        upload(bundle, pin=a.pin, retries=a.retries, timeout=a.ble_timeout, target=target)
     except UploadError as e:
         sys.exit(str(e))
 

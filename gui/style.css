@@ -7,6 +7,7 @@
   --muted: #8b95a3;
   --accent: #ff3b30;
   --accent-soft: rgba(255, 59, 48, .18);
+  --on-accent: #fff;   /* Schrift auf --accent */
   --ok: #30d158;
   --warn: #ffb020;
   --err: #ff5a52;
@@ -43,7 +44,7 @@ select:focus, input[type=text]:focus { border-color: var(--accent); }
   padding: 8px 14px; font: inherit; font-weight: 600; cursor: pointer; transition: .15s; }
 .btn:hover { background: #2a313c; }
 .btn:disabled { opacity: .45; cursor: not-allowed; }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff;
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent);
   box-shadow: 0 6px 20px -6px var(--accent); }
 .btn.primary:hover { filter: brightness(1.1); }
 .btn.ghost { background: transparent; }
@@ -163,3 +164,7 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
   image-rendering: pixelated; flex: none; background: #050505; }
 .frames canvas.on { border-color: var(--accent); box-shadow: 0 0 8px var(--accent-soft); }
 .framebtns { display: flex; flex-wrap: wrap; gap: 6px; }
+.targetrow { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
+.targetrow .glabel { margin: 0; }
+.targetrow .seg { flex: 1; }
+#targetHint { margin: 0 0 14px; }

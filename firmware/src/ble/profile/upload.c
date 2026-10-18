@@ -1,13 +1,17 @@
 /* Upload-Dienst fuer den Animationsspeicher (src/store.h), Gegenstueck:
  * ~/led-badge/tools/anim_upload.py. Ein Kennwert 0xF071 im Dienst 0xF070,
  * Writes mit oder ohne Antwort, Zahlen little endian:
- *   01 <len:u32> <crc32:u32> [flags:u8]  Beginn. Gleiche Laenge und CRC wie
- *                       ein unterbrochener Upload: dort fortsetzen.
+ *   01 <len:u32> <crc32:u32> [flags:u8] [ziel:u8]  Beginn. Gleiches Ziel,
+ *                       gleiche Laenge und CRC wie ein unterbrochener Upload:
+ *                       dort fortsetzen.
  *                       flags: 1 = Verbindungsintervall 15 ms anfordern
+ *                       ziel: 0 = Animationen (Standard), 1 = Startbild,
+ *                       2 = Ladebild (STORE_* in src/store.h)
  *   02 <off:u32> <data>  Daten, off muss an das Bisherige anschliessen,
  *                       sonst wird das Paket verworfen (Luecke)
  *   03                  Ende: CRC pruefen, Inhaltsverzeichnis pruefen, gueltig
  *                       machen. Laeuft im Hintergrund, fertig bei state = 3
+ *   04 <ziel:u8>        Start- oder Ladebild entfernen (wieder Standard)
  *   Lesen liefert store_status_t (src/store.h).
  * Bei SECURITY an muss vorher die PIN an 0xFEE1 gehen (wie beim alten Weg). */
 #include "utils.h"
@@ -17,7 +21,7 @@
 #include "../../legacyctrl.h"
 #include "../setup.h"
 
-enum { CMD_BEGIN = 1, CMD_DATA = 2, CMD_END = 3 };
+enum { CMD_BEGIN = 1, CMD_DATA = 2, CMD_END = 3, CMD_CLEAR = 4 };
 
 static const uint16_t ServiceUUID = 0xF070;
 static const gattAttrType_t service = {2, (uint8_t *)&ServiceUUID};
@@ -60,7 +64,8 @@ static bStatus_t write_handler(uint16_t conn, gattAttribute_t *attr,
 			return ATT_ERR_INVALID_VALUE_SIZE;
 		if (len > 9 && (val[9] & 1))
 			ble_request_fast_conn();
-		last = store_up_begin(get32(val + 1), get32(val + 5));
+		last = store_up_begin(len > 10 ? val[10] : STORE_ANIM,
+				get32(val + 1), get32(val + 5));
 		break;
 	case CMD_DATA:
 		if (len < 5)
@@ -69,6 +74,11 @@ static bStatus_t write_handler(uint16_t conn, gattAttribute_t *attr,
 		break;
 	case CMD_END:
 		last = store_up_end();
+		break;
+	case CMD_CLEAR:
+		if (len < 2)
+			return ATT_ERR_INVALID_VALUE_SIZE;
+		last = store_clear(val[1]);
 		break;
 	default:
 		return ATT_ERR_INVALID_VALUE;

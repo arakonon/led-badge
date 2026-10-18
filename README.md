@@ -53,7 +53,8 @@ geöffnet. Der Server beendet sich ~30 s nach dem Schließen des letzten Tabs se
 
 Oben wählt man die Quelle:
 
-- **Video:** Video oder GIF aus „Downloads“ wählen oder Pfad eingeben, *Laden*.
+- **Medien:** Video, GIF oder Bild (PNG/JPG/WebP/BMP/TIFF) aus „Downloads“ wählen oder Pfad eingeben, *Laden*.
+  Bei einem Bild entfallen Zeitleiste und Zeit-Einstellungen.
   - **Quelle:** bei *Ausschnitt* das Original mit Rahmen um den genutzten Streifen (ziehen = verschieben,
     Mausrad = Zoom); bei *Strecken* und *Ganz* das Bild im Badge-Format 4:1, so verzerrt bzw. verkleinert wie
     es auf dem Badge landet. LED-Raster darüber
@@ -69,9 +70,12 @@ Oben wählt man die Quelle:
   aktuelle“** (Standard an) kopiert bei *+ Bild* das aktuelle Bild, damit man weitermalen kann, statt neu
   anzufangen. Verschieben, Invertieren, Duplizieren; alles bleibt im Browser gespeichert
 
-Rechts: **Badge-Vorschau** im echten Tempo (Leertaste = Play/Pause, Pfeiltasten = Einzelbild), Speicheranzeige
-in KB (exakt berechnet, 256 KB), Feld **PIN** (nur bei SECURITY am Badge) und **Per Bluetooth senden**.
-Vorher am Badge BT-PAIRING wählen. Jedes Senden ersetzt den ganzen Animationsspeicher.
+Rechts: **Badge-Vorschau** im echten Tempo (Leertaste = Play/Pause, Pfeiltasten = Einzelbild), **Ziel**
+(*Animation* = Animationsspeicher, 240 KB; *Startbild* = läuft beim Einschalten einmal, Taste überspringt;
+*Ladebild* = läuft beim Einschalten am USB neben der Akkuanzeige, nutzbar 28×11 rechts; je 8 KB),
+Speicheranzeige in KB (exakt berechnet), Feld **PIN** (nur bei SECURITY am Badge) und **Per Bluetooth senden**.
+Vorher am Badge BT-PAIRING wählen. Senden an *Animation* ersetzt den ganzen Animationsspeicher, Start- und
+Ladebild bleiben davon unberührt. *Standard wiederherstellen* löscht das eigene Start- bzw. Ladebild.
 
 ## Texte und Bilder (CLI)
 
@@ -109,7 +113,7 @@ cd ~/led-badge
 .venv/bin/python video.py clip.mp4 --every 4 --timelapse     # jedes 4. Bild im Originaltakt = 4× schneller
 ```
 
-Passt das Video nicht in die 256 KB, wird automatisch jedes N-te Bild genommen (N so klein wie möglich).
+Passt das Video nicht in die 240 KB, wird automatisch jedes N-te Bild genommen (N so klein wie möglich).
 
 | Option | Bedeutung |
 |---|---|
@@ -184,9 +188,14 @@ auf Basis von upstream `b2137f0` plus eigene Patches (Liste, Messwerte und Arbei
 USB geht mit dieser Firmware im Normalbetrieb nicht (upstream #152), alles läuft per **Bluetooth**: am Badge
 vorher **BT-PAIRING** wählen.
 
-**Bedienung (2 Tasten):** KEY1 kurz = hoch, KEY2 kurz = runter, KEY1 lang = auswählen, KEY2 lang = zurück,
-KEY2 > 2 s = Bootloader (zum Flashen). In **ANIMATION**: KEY1 kurz = Pause, KEY2 kurz = einen Eintrag festhalten
-bzw. zum nächsten (nach dem letzten wieder alle der Reihe nach).
+**Bedienung (2 Tasten):** KEY2 kurz = hoch, KEY1 kurz = runter (Build-Option `KEY_SWAP_UPDOWN`, ohne sie
+umgekehrt), KEY1 lang = auswählen, KEY2 lang = zurück, KEY2 > 2 s = Bootloader (zum Flashen). In **ANIMATION**:
+KEY1 kurz = Pause, KEY2 kurz = einen Eintrag festhalten bzw. zum nächsten (nach dem letzten wieder alle der
+Reihe nach).
+
+**GAMES:** SNAKE, FLAPPY, PONG und **LIFE** (Game of Life zum Zuschauen: läuft von selbst, bei Stillstand fällt
+ein Zufallsfleck hinein, ab und zu ein neues Feld. KEY1 kurz = Pause, KEY2 kurz = neues Feld, KEY1 lang = Tempo
+50/100/200/400 ms, KEY2 lang = Menü).
 
 **SETTINGS:** *BRIGHTNESS* (6 Stufen 5 / 12 / 25 / 50 / 75 / 100 %, KEY1/KEY2 kurz = heller/dunkler, wirkt sofort, KEY1 lang = speichern,
 KEY2 lang = verwerfen) und *SECURITY* (ENABLE = bei BT-PAIRING zeigt das Badge eine 4-stellige PIN, Uploads
@@ -196,7 +205,8 @@ Einstellungen bleiben nach Aus/Ein erhalten.
 
 ### Animationsspeicher
 
-Alles, was ANIMATION zeigt, liegt im freien Code-Flash (**256 KB ab 0x30000**) im Format „ANIM v1“
+Alles, was ANIMATION zeigt, liegt im freien Code-Flash (**240 KB ab 0x30000**, dahinter je 8 KB für das eigene
+Start- und Ladebild) im Format „ANIM v1“
 (`tools/anim_codec.py`, ca. 10 B je Bild bei Bad Apple). Er übersteht Ausschalten, den Bootloader und
 Firmware-Updates (geprüft). Inhalt = Liste von bis zu 32 Animationen, jede mit eigener Bildrate und
 Wiederholungszahl; jeder Upload ersetzt den ganzen Inhalt. Gültig wird ein Upload erst nach CRC-Prüfung,
@@ -206,11 +216,12 @@ ein abgebrochener Upload wird also nie halb angezeigt (dann steht „NO DATA“)
 |---|---|---|
 | Neu: Animationen | `badge --anim film.mp4 clip.anim:3` oder `tools/anim_upload.py …` | Videos/GIFs/`.anim` als Liste, `:3` = 3× abspielen. **Fortsetzen nach Abbruch:** denselben Befehl noch mal starten |
 | Neu: Video | `.venv/bin/python video.py clip.mp4` | ganzes Video in Originalgeschwindigkeit; passt es nicht, automatisch jedes N-te Bild. `--every N` (gleiche Länge, ruckeliger), `--every N --timelapse` (N× schneller), `--preview` |
-| Neu: GUI | Badge Studio: oben **Video / Text / Zeichnen** | Video: Echtzeit / Jedes N-te / Zeitraffer. Text: Badge-Schrift mit Icons, Laufschrift ←/→ oder fest, Tempo in px/s. Zeichnen: Pixel-Editor 44×11 mit mehreren Bildern, Bilddauer, vorheriges Bild schwach sichtbar, „Neues Bild übernimmt das aktuelle“, Verschieben, Invertieren (bleibt im Browser gespeichert). Speicheranzeige in KB (exakt berechnet), „Per Bluetooth senden“ |
+| Neu: Start-/Ladebild | `tools/anim_upload.py logo.anim --target boot` bzw. `--target charge`, zurück mit `--clear boot` | Badge Studio: Ziel *Startbild*/*Ladebild* |
+| Neu: GUI | Badge Studio: oben **Medien / Text / Zeichnen** | Medien: Video, GIF oder Bild. Video: Echtzeit / Jedes N-te / Zeitraffer. Text: Badge-Schrift mit Icons, Laufschrift ←/→ oder fest, Tempo in px/s. Zeichnen: Pixel-Editor 44×11 mit mehreren Bildern, Bilddauer, vorheriges Bild schwach sichtbar, „Neues Bild übernimmt das aktuelle“, Verschieben, Invertieren (bleibt im Browser gespeichert). Speicheranzeige in KB (exakt berechnet), „Per Bluetooth senden“ |
 | Alt: Texte, Bilder | `badge --ble "Hallo" …`, Hersteller-App | Badge wandelt nach dem Empfang ins neue Format um (Anzeige „RX“ → „SAVE“ → „SAVED / BT OFF“). Alle Effekte wie vorher; kurze Nachrichten laufen in der Abfolge mindestens 3 s |
-| Status | `tools/anim_upload.py --status` | Zustand des Badges (Upload, Fehler, Diagnose-Zeiten) |
+| Status | `tools/anim_upload.py --status` | Zustand des Badges (Upload, Fehler, Verbindung) |
 
-Zahlen: Upload ca. 16–22 KB/s (256 KB in ca. 15 s), Bad Apple komplett (6572 Bilder, 3:39 min) = 64 KB.
+Zahlen: Upload ca. 16–22 KB/s (240 KB in ca. 14 s), Bad Apple komplett (6572 Bilder, 3:39 min) = 64 KB.
 Bei SECURITY an: `--pin` mit der am Badge angezeigten PIN.
 
 Tempo des alten Wegs (Texte): Takt = 200 ms − 25 ms × (Tempo − 1); im Modus Animation steht jedes Bild

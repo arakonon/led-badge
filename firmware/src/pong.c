@@ -192,13 +192,13 @@ static uint16_t pong_task(tmosTaskID id, uint16_t events)
     }
     if (events & EVT_PADDLE_UP) {
         move_paddle_up();
-        if (isPressed(KEY1))
+        if (isPressed(KEY_UP))
             tmos_start_task(pong_taskid, EVT_PADDLE_UP, MS_TO_TMOS(PADDLE_REPEAT_MS));
         return events ^ EVT_PADDLE_UP;
     }
     if (events & EVT_PADDLE_DOWN) {
         move_paddle_down();
-        if (isPressed(KEY2))
+        if (isPressed(KEY_DOWN))
             tmos_start_task(pong_taskid, EVT_PADDLE_DOWN, MS_TO_TMOS(PADDLE_REPEAT_MS));
         return events ^ EVT_PADDLE_DOWN;
     }
@@ -282,11 +282,11 @@ void pong_start(uint16_t *fb)
     draw_paddle(COL_PLAYER_PADDLE, player_y, 1);
     draw_pixel(ball_x, ball_y, 1);
 
-    // KEY1 = up, KEY2 = down
-    btn_onOnePress(KEY1, on_key1_press);
-    btn_onLongPress(KEY1, on_key1_long);
-    btn_onOnePress(KEY2, on_key2_press);
-    btn_onLongPress(KEY2, on_key2_long);
+    // KEY_UP = up, KEY_DOWN = down
+    btn_onOnePress(KEY_UP, on_key1_press);
+    btn_onLongPress(KEY_UP, on_key1_long);
+    btn_onOnePress(KEY_DOWN, on_key2_press);
+    btn_onLongPress(KEY_DOWN, on_key2_long);
 #if HW_KEY_COUNT == 4
     auxbtn_onOnePress(KEY3, NULL);
     auxbtn_onOnePress(KEY4, NULL);

@@ -12,16 +12,16 @@
     <canvas id="logo" width="36" height="36" aria-hidden="true"></canvas>
     <div>
       <h1>Badge Studio</h1>
-      <p class="sub">Video, Text, Pixel → 11×44 LED-Badge</p>
+      <p class="sub">Video, Bild, Text, Pixel → 11×44 LED-Badge</p>
     </div>
   </div>
   <div class="seg srcseg" id="srcSeg">
-    <button data-v="video">Video</button>
+    <button data-v="video">Medien</button>
     <button data-v="text">Text</button>
     <button data-v="draw">Zeichnen</button>
   </div>
   <div class="filebar" data-src="video">
-    <select id="videoSelect" title="Videos und GIFs aus Downloads"></select>
+    <select id="videoSelect" title="Videos, GIFs und Bilder aus Downloads"></select>
     <input id="pathInput" type="text" placeholder="…oder Pfad zu einer Datei" spellcheck="false">
     <button id="loadBtn" class="btn">Laden</button>
   </div>
@@ -37,15 +37,15 @@
     </div>
     <div class="stage" id="stage">
       <canvas id="srcCanvas"></canvas>
-      <div id="loading" class="loading hidden"><div class="spinner"></div><span>Video wird vorbereitet …</span></div>
-      <div id="empty" class="empty">Video oben auswählen und „Laden“ drücken</div>
+      <div id="loading" class="loading hidden"><div class="spinner"></div><span>Wird vorbereitet …</span></div>
+      <div id="empty" class="empty">Video oder Bild oben auswählen und „Laden“ drücken</div>
     </div>
     <p class="hint" id="stageHint">Ziehen = Ausschnitt verschieben · Mausrad = Zoom</p>
   </section>
 
   <!-- Zeitleiste + Badge folgen unten in derselben Spalte -->
   <!-- Zeitleiste -->
-  <section class="card timeline" data-src="video">
+  <section class="card timeline" data-src="video" data-moving>
     <div class="card-head">
       <h2>Zeitleiste</h2>
       <div class="range-inputs">
@@ -177,7 +177,7 @@
       </div>
     </div>
 
-    <div class="group" data-src="video">
+    <div class="group" data-src="video" data-moving>
       <label class="glabel">Zeit</label>
       <div class="seg" id="modeSeg">
         <button data-v="realtime" title="Ganzer Bereich, läuft so lange wie das Original">Echtzeit</button>
@@ -206,6 +206,15 @@
 
   <!-- Info + Senden -->
   <section class="card info">
+    <div class="targetrow">
+      <span class="glabel">Ziel</span>
+      <div class="seg" id="targetSeg">
+        <button data-v="0" title="In den Animationsspeicher (ANIMATION im Menü)">Animation</button>
+        <button data-v="1" title="Läuft beim Einschalten einmal durch">Startbild</button>
+        <button data-v="2" title="Läuft beim Laden am USB neben der Akkuanzeige">Ladebild</button>
+      </div>
+    </div>
+    <p class="hint" id="targetHint"></p>
     <div class="stats" id="stats"></div>
     <div class="mem">
       <div class="mem-head"><span>Speicher</span><span id="memLabel" class="mono"></span></div>
@@ -219,6 +228,7 @@
     </div>
     <div class="send">
       <button id="sendBle" class="btn primary">Per Bluetooth senden</button>
+      <button id="clearBle" class="btn ghost hidden" title="Eigenes Bild am Badge löschen, wieder das FOSSASIA-Standardbild">Standard wiederherstellen</button>
     </div>
     <div class="progress hidden" id="progressWrap"><div id="progressBar"></div></div>
     <p id="sendMsg" class="sendmsg"></p>

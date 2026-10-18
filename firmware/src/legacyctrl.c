@@ -149,7 +149,6 @@ int legacy_ble_rx(uint8_t *val, uint16_t len)
 		char buf[32];
 		int blen = snprintf(buf, sizeof(buf), "BLE: transfer complete\n");
 		cdc_tx_poll((uint8_t *)buf, blen, 10);
-		uint32_t t0 = TMOS_GetSystemClock();
 		data_legacy_t *d = (data_legacy_t *)data;
 		// Upstream stellte hier per RTC_InitTime() die RTC. Nach der RTC
 		// laufen aber TMOS und der BLE-Stack, die Verbindung riss dann ab
@@ -160,7 +159,6 @@ int legacy_ble_rx(uint8_t *val, uint16_t len)
 		data = NULL;
 		store_convert_legacy(); // ins neue Format, laeuft im Hintergrund
 		legacy_rx_finished();   // "BT OFF" erst, wenn das fertig ist
-		store_diag_rx_done = TMOS_GetSystemClock() - t0;
 	}
 
 	c++;

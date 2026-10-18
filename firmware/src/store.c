@@ -40,9 +40,19 @@ typedef struct {
 	uint16_t repeat, flags;
 } __attribute__((packed)) item_t;
 
+typedef struct {
+	uint32_t base, end;
+} area_t;
+
+static const area_t areas[STORE_TARGETS] = {
+	[STORE_ANIM]   = { STORE_BASE, STORE_END },
+	[STORE_BOOT]   = { STORE_END, STORE_END + SPRITE_SIZE },
+	[STORE_CHARGE] = { STORE_END + SPRITE_SIZE, SPRITE_END },
+};
+#define PAYLOAD(ar)  ((ar)->base + 256)
+#define CAP(ar)      ((ar)->end - PAYLOAD(ar))
+
 static tmosTaskID taskid = INVALID_TASK_ID;
-static uint16_t step_max; // Diagnose: wie lange TMOS hoechstens stand
-uint16_t store_diag_rx_done;
 
 uint32_t crc32_update(uint32_t crc, const uint8_t *p, uint32_t n)
 {
@@ -86,16 +96,11 @@ static int dir_count(const uint8_t *p, uint32_t len)
 	return b.count;
 }
 
-static const commit_t *commit(void)
+static int committed_len(const area_t *ar)
 {
-	return (const commit_t *)STORE_PTR(STORE_BASE);
-}
-
-static int committed_len(void)
-{
-	const commit_t *c = commit();
+	const commit_t *c = (const commit_t *)STORE_PTR(ar->base);
 	if (memcmp(c->magic, "ASTO", 4) || c->version != 1
-			|| c->hsize != sizeof(commit_t) || c->len > STORE_CAP)
+			|| c->hsize != sizeof(commit_t) || c->len > CAP(ar))
 		return -1;
 	return c->len;
 }
@@ -104,6 +109,7 @@ static int committed_len(void)
 
 static struct {
 	uint8_t buf[PAGE] __attribute__((aligned(4)));
+	const area_t *ar;  // Bereich, in den geschrieben wird
 	uint32_t fill;     // Bytes in buf
 	uint32_t pos;      // Offset von buf[0] in den Nutzdaten
 	uint32_t erased;   // bis zu dieser Adresse geloescht
@@ -122,12 +128,13 @@ static uint32_t erase_to(uint32_t end)
 }
 
 // Block 0 loeschen (Abschluss-Eintrag weg = Speicher leer), ab start schreiben
-static void w_open(uint32_t start)
+static void w_open(const area_t *ar, uint32_t start)
 {
+	w.ar = ar;
 	w.fill = 0;
 	w.pos = start;
-	w.erased = STORE_BASE;
-	w.err = erase_to(STORE_BASE + BLOCK);
+	w.erased = ar->base;
+	w.err = erase_to(ar->base + BLOCK);
 }
 
 static void w_flush(void)
@@ -136,7 +143,7 @@ static void w_flush(void)
 		return;
 	uint32_t len = (w.fill + 3) & ~3u;
 	memset(w.buf + w.fill, 0xFF, len - w.fill);
-	uint32_t a = STORE_PAYLOAD + w.pos;
+	uint32_t a = PAYLOAD(w.ar) + w.pos;
 	w.err = erase_to(a + len);
 	if (!w.err)
 		w.err = FLASH_ROM_WRITE(a, w.buf, len);
@@ -170,13 +177,13 @@ static uint32_t w_size(void)
 	return w.pos + w.fill;
 }
 
-static uint32_t write_commit(uint32_t len, uint32_t crc)
+static uint32_t write_commit(const area_t *ar, uint32_t len, uint32_t crc)
 {
 	commit_t c __attribute__((aligned(4))) = {
 		.magic = "ASTO", .version = 1, .hsize = sizeof(commit_t),
 		.len = len, .crc = crc,
 	};
-	return FLASH_ROM_WRITE(STORE_BASE, &c, sizeof(c));
+	return FLASH_ROM_WRITE(ar->base, &c, sizeof(c));
 }
 
 /* ---- CRC pruefen und abschliessen ---- */
@@ -207,7 +214,7 @@ static int verify_step(void)
 		if (n > CRC_STEP)
 			n = CRC_STEP;
 		vf.crc = crc32_update(vf.crc,
-				STORE_PTR(STORE_PAYLOAD + vf.pos), n);
+				STORE_PTR(PAYLOAD(w.ar) + vf.pos), n);
 		vf.pos += n;
 		return 1;
 	}
@@ -223,7 +230,7 @@ static int verify_step(void)
 /* ---- Upload ---- */
 
 static struct {
-	uint8_t state, err;
+	uint8_t state, err, target;
 	uint32_t total, crc, received;
 } up;
 
@@ -248,23 +255,26 @@ static void up_fail(uint8_t err)
 	store_event(STORE_EV_UP_ERROR);
 }
 
-uint8_t store_up_begin(uint32_t total, uint32_t crc)
+uint8_t store_up_begin(uint8_t target, uint32_t total, uint32_t crc)
 {
+	if (target >= STORE_TARGETS)
+		return UP_ERR_STATE;
 	if (cv.active || up.state == UP_VERIFY)
 		return UP_ERR_BUSY;
 	// Gleicher Upload wie zuletzt: fortsetzen bzw. ist schon fertig
-	if ((up.state == UP_RX || up.state == UP_DONE)
+	if ((up.state == UP_RX || up.state == UP_DONE) && up.target == target
 			&& up.total == total && up.crc == crc)
 		return UP_OK;
 
 	memset(&up, 0, sizeof(up));
+	up.target = target;
 	up.total = total;
 	up.crc = crc;
-	if (total < sizeof(bundle_t) || total > STORE_CAP) {
+	if (total < sizeof(bundle_t) || total > CAP(&areas[target])) {
 		up_fail(UP_ERR_SIZE);
 		return UP_ERR_SIZE;
 	}
-	w_open(0);
+	w_open(&areas[target], 0);
 	if (w.err) {
 		up_fail(UP_ERR_FLASH);
 		return UP_ERR_FLASH;
@@ -316,11 +326,11 @@ static void upload_finish(void)
 		up_fail(UP_ERR_CRC);
 		return;
 	}
-	if (!dir_count(STORE_PTR(STORE_PAYLOAD), up.total)) {
+	if (!dir_count(STORE_PTR(PAYLOAD(w.ar)), up.total)) {
 		up_fail(UP_ERR_BUNDLE);
 		return;
 	}
-	if (write_commit(up.total, vf.crc)) {
+	if (write_commit(w.ar, up.total, vf.crc)) {
 		up_fail(UP_ERR_FLASH);
 		return;
 	}
@@ -338,11 +348,10 @@ void store_up_status(store_status_t *s)
 	s->received = up.received;
 	s->total = up.total;
 	s->capacity = STORE_CAP;
+	s->target = up.target;
 	s->crc = up.crc;
 	s->mtu = ble_conn_mtu();
 	s->interval = ble_conn_interval();
-	s->step_max = step_max;
-	s->rx_done = store_diag_rx_done;
 }
 
 /* ---- Alte Daten umwandeln ---- */
@@ -354,7 +363,7 @@ static void conv_begin(void)
 	vf.who = 0;
 	cv.active = 1;
 	cv.total = lconv_count();
-	w_open(PAGE); // erste Seite bleibt frei fuers Inhaltsverzeichnis
+	w_open(&areas[STORE_ANIM], PAGE); // erste Seite bleibt frei fuers Inhaltsverzeichnis
 }
 
 static void conv_close_msg(void)
@@ -391,7 +400,7 @@ static int conv_step(void)
 			memcpy((uint8_t *)dir + sizeof(b), cv.items, cv.n * sizeof(item_t));
 			uint32_t len = (sizeof(b) + cv.n * sizeof(item_t) + 3) & ~3u;
 			if (!w.err)
-				w.err = FLASH_ROM_WRITE(STORE_PAYLOAD, dir, len);
+				w.err = FLASH_ROM_WRITE(PAYLOAD(w.ar), dir, len);
 			if (w.err) {
 				cv.active = 0;
 				return 0;
@@ -467,7 +476,7 @@ static int conv_step(void)
 static void conv_finish(void)
 {
 	if (!w.err)
-		w.err = write_commit(w_size(), vf.crc);
+		w.err = write_commit(w.ar, w_size(), vf.crc);
 	cv.active = 0;
 	store_event(STORE_EV_CONV_DONE);
 }
@@ -497,7 +506,7 @@ int store_count(void)
 {
 	if (store_busy())
 		return 0;
-	int len = committed_len();
+	int len = committed_len(&areas[STORE_ANIM]);
 	if (len < 0)
 		return 0;
 	return dir_count(STORE_PTR(STORE_PAYLOAD), len);
@@ -514,6 +523,34 @@ int store_item(int i, const uint8_t **data, uint32_t *len, uint16_t *repeat)
 	*len = it.length;
 	*repeat = it.repeat ? it.repeat : 1;
 	return 0;
+}
+
+int store_sprite(int target, const uint8_t **data, uint32_t *len)
+{
+	if (target <= STORE_ANIM || target >= STORE_TARGETS)
+		return -1;
+	const area_t *ar = &areas[target];
+	// waehrend eines Uploads in diesen Bereich ist er ungueltig
+	if (store_busy() && w.ar == ar)
+		return -1;
+	int n = committed_len(ar);
+	if (n < 0 || !dir_count(STORE_PTR(PAYLOAD(ar)), n))
+		return -1;
+	item_t it;
+	memcpy(&it, STORE_PTR(PAYLOAD(ar)) + sizeof(bundle_t), sizeof(it));
+	*data = STORE_PTR(PAYLOAD(ar)) + it.offset;
+	*len = it.length;
+	return 0;
+}
+
+uint8_t store_clear(uint8_t target)
+{
+	if (target <= STORE_ANIM || target >= STORE_TARGETS)
+		return UP_ERR_STATE;
+	if (store_busy())
+		return UP_ERR_BUSY;
+	// Abschluss-Eintrag weg = Standardbild
+	return FLASH_ROM_ERASE(areas[target].base, BLOCK) ? UP_ERR_FLASH : UP_OK;
 }
 
 /* ---- Start und Task ---- */
@@ -544,7 +581,6 @@ static uint16_t store_task(tmosTaskID id, uint16_t events)
 			tmos_msg_deallocate(msg);
 		return events ^ SYS_EVENT_MSG;
 	}
-	uint32_t t0 = TMOS_GetSystemClock();
 	uint16_t done = 0;
 	if (events & EVT_CONV) {
 		if (conv_step())
@@ -559,9 +595,6 @@ static uint16_t store_task(tmosTaskID id, uint16_t events)
 			tmos_set_event(id, EVT_VERIFY);
 		done = EVT_VERIFY;
 	}
-	uint32_t dt = TMOS_GetSystemClock() - t0;
-	if (dt > step_max)
-		step_max = dt;
 	return events ^ done;
 }
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Video / GIF -> Animationsspeicher des Badges (Open-Source-Firmware, 256 KB, per Bluetooth).
+Video / GIF -> Animationsspeicher des Badges (Open-Source-Firmware, 240 KB, per Bluetooth).
 
 Am Badge vorher BT-PAIRING wählen.
 

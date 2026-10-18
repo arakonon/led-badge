@@ -34,7 +34,7 @@ async def main():
                 break
         try:
             st = status(await cl.read_gatt_char(UPLOAD_CHAR))
-            print("Status:", st, "längster Schritt %.1f ms" % (st["step_max"] * 0.625))
+            print("Status:", st)
         except Exception as e:
             print("Status nicht lesbar:", e)
     print("Trennung bei", ["%.2f s" % d for d in disc])

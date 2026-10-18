@@ -1,6 +1,6 @@
 # Handoff: Open-Source-Firmware auf dem LED-Badge
 
-Stand: 18.10.2026, ca. 00:30. Für einen neuen Chat: diese Datei lesen, bei Bedarf auch `~/led-badge/README.md`.
+Stand: 18.10.2026, ca. 12:30. Für einen neuen Chat: diese Datei lesen, bei Bedarf auch `~/led-badge/README.md`.
 Nutzer spricht Deutsch. Commits ohne Claude als Co-Author (globale CLAUDE.md), committen/pushen nur, wenn der Nutzer
 darum bittet. `~/led-badge` ist seit 17.10. ein
 Git-Repo, **privat auf GitHub: https://github.com/arakonon/led-badge** (Branch `main`). Es versioniert auch die Dateien
@@ -13,13 +13,13 @@ Dateien `src/anim.c/.h`, `flashtest.c/.h`, `store.c/.h`, `player.c/.h`, `legacyc
 ## Aktueller Stand
 - Die **Open-Source-Firmware** [fossasia/badgemagic-firmware](https://github.com/fossasia/badgemagic-firmware) läuft auf
   dem Badge. Die **OEM-Firmware ist weg**, ein Backup war wegen des Leseschutzes nicht möglich (Nutzer hat zugestimmt)
-- Auf dem Badge (seit 18.10., 00:00): `~/led-badge/firmware/build/b1144c/badgemagic-ch582.bin` = **Standard-Build ohne
-  FLASHTEST** (master `b2137f0` + Patches 1–16 und 20–29, s. u.). Rückmeldung zu den neuen Stufen 12 %/5 % steht aus.
-  Im Speicher: Testinhalte. **SECURITY ist am Badge AN** (zum Testen eingeschaltet, Nutzer: „egal“, bleibt so).
-  Uploads brauchen deshalb die PIN, die das Badge nach BT-PAIRING zeigt
+- Auf dem Badge (seit 18.10., 12:31): `~/led-badge/firmware/build/b1144c/badgemagic-ch582.bin` = **Standard-Build ohne
+  FLASHTEST** (master `b2137f0` + Patches 1–16 und 20–33, s. u.). Helligkeitsstufen 5 %/12 % passen (Nutzer).
+  Im Speicher: Testinhalte.
+  **SECURITY ist am Badge wieder AUS**
 - Menüpunkt **SETTINGS** (ersetzt SECURITY im Hauptmenü): BRIGHTNESS (live, gespeichert) und SECURITY. Am Badge
   getestet: Helligkeit bleibt nach OFF/Ein erhalten, PIN-Schutz für beide Upload-Wege, falsche PIN wird abgelehnt
-- Badge Studio: Quellen **Video / Text / Zeichnen**, nur noch Open-Source-Firmware (Hersteller-Umschalter entfernt),
+- Badge Studio: Quellen **Medien (Video/GIF/Bild) / Text / Zeichnen**, nur noch Open-Source-Firmware (Hersteller-Umschalter entfernt),
   PIN-Feld, beim Zeichnen „Neues Bild übernimmt das aktuelle“ (Standard an). Text und Zeichnung per Studio an den
   Badge gesendet (getestet). Die alten Werkzeuge für die Hersteller-Firmware liegen unverändert in `legacy/`
   (`legacy/gui.py` auf Port 8766 mit `legacy/gui/`, `legacy/video.py`, `legacy/pong.py`)
@@ -42,13 +42,14 @@ Dateien `src/anim.c/.h`, `flashtest.c/.h`, `store.c/.h`, `player.c/.h`, `legacyc
   CPU steht im ROM-Code offenbar ganz, kostete 656 B Heap) und `TxNumEvent` 4 (20 statt 16–18 KB/s, im
   Rauschen). Beides zurückgenommen. Das Flackern beim Upload findet der Nutzer optisch gut
 
-## Nächste Schritte (offen, alles optional)
-1. USB-Problem #152: bräuchte einen USB-UART-Adapter an TX/RX (921600 Baud), ohne Adapter nicht sinnvoll
-2. Erledigt 18.10.: SECURITY + PIN für alle Wege (Studio-Feld „PIN“, `--pin` bei `badge --ble`, `--anim`, `anim_upload`)
-3. Möglich: Diagnosefelder `step_max`/`rx_done` im Status wieder entfernen (schaden nicht)
-4. Rückmeldung des Nutzers zu den dunkleren Helligkeitsstufen (5 %/12 %) abwarten, ggf. Werte in `main.c` anpassen
-   (`mDelayuS(b == 4 ? 40 : 15)` im TMR0-ISR)
-5. Alles committet und gepusht (18.10.2026, `da7ac33`)
+## Nächste Schritte
+1. Wunschliste des Nutzers (18.10.) ist umgesetzt: Tasten tauschen, Game of Life, Bilder im Studio, eigenes Start-
+   und Ladebild (Patch 33). **Am Badge noch nicht getestet:** Upload mit Ziel Start-/Ladebild, Anzeige beider,
+   „Standard wiederherstellen“, Senden eines Bildes aus dem Studio, LIFE mit 200 ms
+2. Achtung: Start-/Ladebild nie an eine Firmware vor Patch 33 senden. Die kennt das Ziel-Byte nicht und löscht beim
+   Beginn Block 0 des Animationsspeichers (`anim_upload` bricht danach ab, weil `target` im Status fehlt)
+3. USB-Problem #152: bräuchte einen USB-UART-Adapter, den der Nutzer nicht hat. Nicht weiter verfolgen
+4. Alles committet und gepusht (18.10.2026, nach `1852d6b`: Patches 30–33, Studio-Bilder und -Ziele)
 
 ## Ergebnisse Umbau (17.10.2026, am Badge gemessen)
 - **Verbindungsabbruch beim alten BLE-Upload** hatte drei Ursachen, alle behoben: (a) `legacy_ble_rx()` stellte beim
@@ -129,7 +130,7 @@ Dateien `src/anim.c/.h`, `flashtest.c/.h`, `store.c/.h`, `player.c/.h`, `legacyc
   ```
   cd ~/led-badge/firmware && PATH=~/led-badge/tools/xpack-riscv-none-elf-gcc-15.2.0-1/bin:$PATH make -j8 \
     PREFIX=riscv-none-elf- KEY_COUNT=2 BUILD_DIR=build/b1144c \
-    CPU="-march=rv32imac_zicsr_zifencei -mabi=ilp32 -msmall-data-limit=8 -DLED_PIN_T_B6=1 -DKEY1_ACTIVE_LOW=1" \
+    CPU="-march=rv32imac_zicsr_zifencei -mabi=ilp32 -msmall-data-limit=8 -DLED_PIN_T_B6=1 -DKEY1_ACTIVE_LOW=1 -DKEY_SWAP_UPDOWN=1" \
     OPT="-Os -std=gnu17 -Wno-error=incompatible-pointer-types -Wno-error=int-conversion"
   ```
   Das ist der normale Build (ohne FTEST/BLETEST). Testmenü nur mit `-DFLASHTEST=1` und `BUILD_DIR=build/b1144c-ft`,
@@ -153,9 +154,11 @@ Dateien `src/anim.c/.h`, `flashtest.c/.h`, `store.c/.h`, `player.c/.h`, `legacyc
   Bitmaps, Config am Ende (0x7ED7–0x7FFE, 296 B), Highscore 0x7FF8 (ab Patch 16 nicht mehr benutzt)
 - **Absturzanzeige:** Bei einem HardFault zeigt der Badge `C`=mcause und `P`=mepc an, KEY1 schaltet auf `T`=mtval und
   `S`=sp um. Auflösen mit `riscv-none-elf-addr2line -e build/b1144c/badgemagic-ch582.elf <P>`
-- **Menü (2 Tasten):** KEY1 kurz = hoch, KEY2 kurz = runter, KEY1 lang (0,5 s) = auswählen, KEY2 lang (~1 s) = zurück,
-  KEY2 > 2 s = Bootloader. In ANIMATION: KEY1 kurz = Pause, KEY2 kurz = Eintrag festhalten / nächster.
-  GAMES = SNAKE, FLAPPY, PONG (Test-Build zusätzlich FTEST, BLETEST, ANIM, die überschreiben 0x30000 ff.)
+- **Menü (2 Tasten):** KEY2 kurz = hoch, KEY1 kurz = runter (mit `KEY_SWAP_UPDOWN`, beim Badge des Nutzers liegen die
+  Tasten so), KEY1 lang (0,5 s) = auswählen, KEY2 lang (~1 s) = zurück, KEY2 > 2 s = Bootloader. Untermenüs ohne Umlauf.
+  In ANIMATION: KEY1 kurz = Pause, KEY2 kurz = Eintrag festhalten / nächster.
+  GAMES = SNAKE, FLAPPY, PONG, LIFE (Test-Build zusätzlich FTEST, BLETEST, ANIM, die überschreiben 0x30000 ff.).
+  LIFE: KEY1 kurz = Pause, KEY2 kurz = neues Feld, KEY1 lang = Tempo 50/100/200/400 ms, KEY2 lang = Menü
 - **Diagnose-Firmware Pin-Scanner:** zusätzlich `-DPINSCAN=1` bauen. Sie zeigt den freien Pin an, der sich ändert,
   mit U/D für Pull-up/Pull-down
 
@@ -240,6 +243,27 @@ Dateien `src/anim.c/.h`, `flashtest.c/.h`, `store.c/.h`, `player.c/.h`, `legacyc
     83 µs), neu 4 = 12 % (40 µs) und 5 = 5 % (15 µs): die LEDs gehen im Tick 0 nach `mDelayuS()` wieder aus
     (`bright_order` im Menü sortiert dunkel → hell)
 
+30. `button.h`, `main.c`, `pong.c`: Option `KEY_SWAP_UPDOWN` (`KEY_UP`/`KEY_DOWN`) tauscht nur die Richtungen (Menü,
+    Helligkeit, Pong inkl. Dauerdrücken). Rollen (KEY1 lang = auswählen, KEY2 lang = zurück, Bootloader) bleiben.
+    Alle Untermenüs per `nav_bind()` richtungsabhängig ohne Umlauf (vorher schalteten beide Tasten nur weiter).
+    Am Badge bestätigt (Hauptmenü, Pong; SECURITY nach dem Fix noch nicht ausdrücklich bestätigt)
+31. Diagnosefelder `step_max`/`rx_done` aus `store_status_t` entfernt (`anim_upload.py` liest weiter nur die
+    ersten `STATUS.size` Bytes, kommt also auch mit älterer Firmware klar)
+32. `life.c/.h` (neu, GAMES → LIFE): Game of Life 44×11 als Torus, Start mit 35 % Zufall. Stillstand/Zyklus: kurze
+    Perioden ≤ 16 sofort (Hash-Ring), lange (Gleiter) nach Brent. Danach „Mischung“ (Nutzerwunsch): nach 1 s fällt
+    ein 6×6-Zufallsfleck ins Bild, nach 5 Flecken oder wenn alles tot ist nach 3 s neues Feld (Simulation: Vollfeld
+    alle ca. 65 s, im Mittel 41 lebende Zellen). Tempo wird beim Umschalten 0,7 s angezeigt. Kleinere Startmuster
+    getestet und verworfen (sterben schneller, das 11 Zeilen hohe Feld ist der Engpass). Start mit 200 ms,
+    gewähltes Tempo bleibt bis zum Ausschalten (Nutzerwunsch)
+33. Eigenes Start- und Ladebild: `store.c/.h` kennt drei Bereiche gleichen Aufbaus (`areas[]`): Animationen
+    0x30000–0x6BFFF (`STORE_CAP` jetzt 240 KB − 256), Startbild 0x6C000 und Ladebild 0x6E000 (je 8 KB,
+    `SPRITE_CAP`, nur erster Paket-Eintrag). `store_sprite()`, `store_clear()`, `store_up_begin(target, …)`.
+    Upload-Dienst: Ziel-Byte nach den Flags im Beginn-Befehl, neuer Befehl 04 <ziel> = zurücksetzen, Status-Feld
+    `target`. `main.c`: `play_boot_sprite()` (einmal durch, Taste überspringt, beim Aufwecken gehaltene Taste zählt
+    erst nach dem Loslassen) statt `play_splash`; `disp_charging()` spielt das Ladebild in Spalten 16–43 neben der
+    blinkenden Akkuanzeige (10-ms-Takt). Host-Test `--sprite` in `run_store_sim.sh`
+    (Nutzerentscheidung: Akku links + Bild, Startbild einmal durch)
+
 **Wichtig:** Die Firmware läuft im RISC-V-**User-Modus** (Startup setzt MPP nicht). Privilegierte CSRs wie `mstatus` sind
 dort verboten (illegal instruction). Interrupts deshalb über `PFIC->IRER` abschalten
 
@@ -264,5 +288,11 @@ dort verboten (illegal instruction). Interrupts deshalb über `PFIC->IRER` absch
   (Kompressionsvergleich), `tools/ble_bulktest.py` (alter Durchsatztest, nur mit FLASHTEST-Build),
   `tools/ble_legacy_diag.py` (alten Upload paketweise mit Zeiten protokollieren), `tools/hosttest/` (Host-Tests),
   `anim/*.anim` (Bad Apple, `test_ball.anim`), Quellvideo `BadApple.mp4` (480×360, 30 FPS, 6572 Frames)
+- Badge Studio „Medien“: Dateiliste aus Downloads gruppiert in Videos/GIFs und Bilder (`IMAGE_EXT` in `gui.py` und
+  `gui/app.js`). Bilder werden mit 352 px Arbeitsbreite als 1 Frame geladen (`image: true`), Zeitleiste und „Zeit“
+  sind dann ausgeblendet (`data-moving`), gesendet wird 1 Frame à 1 s. Im Browser getestet, Senden noch nicht.
+  Ziel-Auswahl im Senden-Bereich (Animation / Startbild / Ladebild, `TARGET` in `gui/app.js`, `/api/clear`):
+  beim Ladebild ist der nutzbare Bereich 28×11 rechts (`area()`), Vorschau zeigt die Akkuanzeige. Ein einzelnes
+  Bild als Startbild steht 1,5 s. CLI: `anim_upload.py --target boot|charge`, `--clear boot|charge`
 - `badge.py`: `--anim` leitet an `anim_upload` weiter, `OS_TICK_MS`/`OS_ANIM_FRAME_MS` = Tempo-Modell der
   Open-Source-Firmware

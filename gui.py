@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """
-Badge Studio - Web-GUI fürs 11x44 LED-Badge mit Open-Source-Firmware: Videos/GIFs, Text und
-selbst gemalte Animationen in den Animationsspeicher (per Bluetooth).
+Badge Studio - Web-GUI fürs 11x44 LED-Badge mit Open-Source-Firmware: Videos/GIFs, Bilder, Text
+und selbst gemalte Animationen in den Animationsspeicher (per Bluetooth).
 Die Version für die Hersteller-Firmware liegt in legacy/gui.py.
 
 Start: Doppelklick auf "Badge Studio.command" oder ~/led-badge/studio
 Öffnet automatisch den Browser. Läuft schon eine Instanz, wird nur ein neuer Tab geöffnet.
 Der Server beendet sich selbst, wenn ~30 s lang kein Tab mehr offen ist.
 
-Die Bildberechnung passiert im Browser (gui/app.js). Der Server dekodiert Videos per ffmpeg in eine
+Die Bildberechnung passiert im Browser (gui/app.js). Der Server dekodiert Videos und Bilder per ffmpeg in eine
 kleine Graustufen-Arbeitsauflösung und schickt die fertigen 1-Bit-Frames an das Badge.
 """
 import base64
@@ -36,10 +36,13 @@ DEFAULT_PORT = 8765
 APP_ID = "badge-studio"
 W, H = 44, 11
 WORK_W = 128            # Arbeitsbreite der dekodierten Frames
+IMAGE_WORK_W = 352      # Bilder: breiter, damit der Ausschnitt auch beim Zoomen scharf bleibt
 MAX_WORK_FPS = 30.0
 IDLE_EXIT_S = 30        # ohne Heartbeat so lange warten, bis der Server sich beendet
-OS_MAX_FRAMES = 60000   # Open-Source-Firmware: Grenze ist der Speicher (256 KB), nicht die Bildzahl
+OS_MAX_FRAMES = 60000   # Open-Source-Firmware: Grenze ist der Speicher (240 KB), nicht die Bildzahl
 VIDEO_EXT = (".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi", ".gif", ".mpg", ".mpeg", ".wmv")
+IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff")
+MEDIA_EXT = VIDEO_EXT + IMAGE_EXT
 STATIC_TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
                 ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png"}
 
@@ -50,14 +53,14 @@ state = {
 lock = threading.Lock()
 
 
-# ---------------------------------------------------------------- Video dekodieren
+# ---------------------------------------------------------------- Video/Bild dekodieren
 
 def probe(path):
     out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
                           "stream=width,height,avg_frame_rate,r_frame_rate:format=duration",
                           "-of", "json", path], capture_output=True, text=True)
     if out.returncode != 0:
-        raise ValueError("Keine Videodatei oder unbekanntes Format: %s" % out.stderr.strip()[:200])
+        raise ValueError("Kein Video/Bild oder unbekanntes Format: %s" % out.stderr.strip()[:200])
     info = json.loads(out.stdout)
     st = info["streams"][0]
 
@@ -78,37 +81,41 @@ def load_video(path):
     if not os.path.isfile(path):
         raise ValueError("Datei nicht gefunden: %s" % path)
     st = os.stat(path)
-    key = hashlib.sha1(("%s|%d|%d|%d|%s" % (path, st.st_size, st.st_mtime_ns, WORK_W, MAX_WORK_FPS)).encode()).hexdigest()[:16]
+    image = path.lower().endswith(IMAGE_EXT)
+    work_w = IMAGE_WORK_W if image else WORK_W
+    key = hashlib.sha1(("%s|%d|%d|%d|%s" % (path, st.st_size, st.st_mtime_ns, work_w, MAX_WORK_FPS)).encode()).hexdigest()[:16]
     meta_file = os.path.join(CACHE, key + ".json")
     if os.path.exists(meta_file) and os.path.exists(os.path.join(CACHE, key + ".bin")):
         with open(meta_file) as f:
             return json.load(f)
 
     info = probe(path)
-    fps = min(info["fps"], MAX_WORK_FPS)
-    wh = max(2, round(WORK_W * info["h"] / info["w"] / 2) * 2)
-    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-vf",
-                          "fps=%f,scale=%d:%d:flags=area,format=gray" % (fps, WORK_W, wh),
-                          "-f", "rawvideo", "-"], capture_output=True)
+    # Bild: genau ein Frame, steht 1 s je Durchlauf (auf dem Badge bleibt es einfach stehen)
+    fps = 1.0 if image else min(info["fps"], MAX_WORK_FPS)
+    wh = max(2, round(work_w * info["h"] / info["w"] / 2) * 2)
+    vf = "scale=%d:%d:flags=area,format=gray" % (work_w, wh)
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-vf", vf if image else "fps=%f,%s" % (fps, vf)]
+                         + (["-frames:v", "1"] if image else []) + ["-f", "rawvideo", "-"], capture_output=True)
     if raw.returncode != 0 or not raw.stdout:
-        raise ValueError("ffmpeg konnte das Video nicht lesen: %s" % raw.stderr.decode(errors="replace")[:200])
-    count = len(raw.stdout) // (WORK_W * wh)
+        raise ValueError("ffmpeg konnte die Datei nicht lesen: %s" % raw.stderr.decode(errors="replace")[:200])
+    count = len(raw.stdout) // (work_w * wh)
     os.makedirs(CACHE, exist_ok=True)
     with open(os.path.join(CACHE, key + ".bin"), "wb") as f:
-        f.write(raw.stdout[:count * WORK_W * wh])
-    meta = {"id": key, "path": path, "name": os.path.basename(path), "w": WORK_W, "h": wh,
-            "src_w": info["w"], "src_h": info["h"], "fps": fps, "count": count, "duration": count / fps}
+        f.write(raw.stdout[:count * work_w * wh])
+    meta = {"id": key, "path": path, "name": os.path.basename(path), "w": work_w, "h": wh,
+            "src_w": info["w"], "src_h": info["h"], "fps": fps, "count": count, "duration": count / fps,
+            "image": image}
     with open(meta_file, "w") as f:
         json.dump(meta, f)
     return meta
 
 
-def list_videos():
+def list_media():
     folder = os.path.expanduser("~/Downloads")
     out = []
     for name in os.listdir(folder):
         p = os.path.join(folder, name)
-        if name.lower().endswith(VIDEO_EXT) and os.path.isfile(p):
+        if name.lower().endswith(MEDIA_EXT) and os.path.isfile(p):
             st = os.stat(p)
             out.append({"name": name, "path": p, "size": st.st_size, "mtime": st.st_mtime})
     out.sort(key=lambda v: -v["mtime"])
@@ -144,26 +151,48 @@ def set_send(**kw):
         state["send"].update(kw)
 
 
-def send_worker_os(raw, n, frame_us, pin=None):
-    """Open-Source-Firmware: Frames als ANIM v1 in den Animationsspeicher (neues Protokoll)."""
+DONE_MSG = {0: "Fertig – %d Bilder (%.1f KB) im Speicher. Am Badge ANIMATION wählen.",
+            1: "Fertig – Startbild mit %d Bildern (%.1f KB) gespeichert. Erscheint beim nächsten Einschalten.",
+            2: "Fertig – Ladebild mit %d Bildern (%.1f KB) gespeichert. Erscheint, wenn der Badge am USB "
+               "eingeschaltet wird."}
+
+
+def send_worker_os(raw, n, frame_us, pin=None, target=0):
+    """Open-Source-Firmware: Frames als ANIM v1 in den Animationsspeicher (target 0) oder als
+    Start-/Ladebild (1/2), neues Protokoll."""
     try:
         cols = []
         for i in range(n):
             f = raw[i * W * H:(i + 1) * W * H]
             cols.append(tuple(sum(1 << y for y in range(H) if f[y * W + x]) for x in range(W)))
         bundle = anim_upload.build_bundle([(anim_codec.encode(cols, frame_us), 1)])
-        if len(bundle) > anim_upload.CAPACITY:
-            raise ValueError("Zu groß: %.1f KB, Platz %.1f KB" % (len(bundle) / 1024, anim_upload.CAPACITY / 1024))
+        cap = anim_upload.capacity(target)
+        if len(bundle) > cap:
+            raise ValueError("Zu groß: %.1f KB, Platz %.1f KB" % (len(bundle) / 1024, cap / 1024))
         set_send(message="Suche Badge per Bluetooth – am Badge BT-PAIRING wählen …")
 
         def progress(done, total, kbs):
             set_send(sent=done, total=total, message="Übertrage %.1f / %.1f KB" % (done / 1024, total / 1024))
 
-        anim_upload.upload(bundle, pin=pin, timeout=60, log=lambda m: set_send(message=m), progress=progress)
-        set_send(state="done", message="Fertig – %d Bilder (%.1f KB) im Speicher. Am Badge ANIMATION wählen."
-                 % (n, len(bundle) / 1024))
+        anim_upload.upload(bundle, pin=pin, timeout=60, log=lambda m: set_send(message=m), progress=progress,
+                           target=target)
+        set_send(state="done", message=DONE_MSG[target] % (n, len(bundle) / 1024))
     except Exception as e:  # noqa: BLE001 - Fehler sollen in der GUI landen
         set_send(state="error", message=str(e))
+
+
+def check_pin(body):
+    pin = str(body.get("pin") or "").strip() or None
+    if pin and (len(pin) != 4 or not pin.isdigit()):
+        raise ValueError("PIN muss 4 Ziffern haben (steht am Badge nach BT-PAIRING)")
+    return pin
+
+
+def check_target(body):
+    target = int(body.get("target") or 0)
+    if target not in anim_upload.TARGET_NAMES:
+        raise ValueError("Unbekanntes Ziel")
+    return target
 
 
 def start_send(body):
@@ -171,9 +200,8 @@ def start_send(body):
         if state["send"]["state"] == "sending":
             raise ValueError("Es läuft schon eine Übertragung")
     raw = base64.b64decode(body["frames"])
-    pin = str(body.get("pin") or "").strip() or None
-    if pin and (len(pin) != 4 or not pin.isdigit()):
-        raise ValueError("PIN muss 4 Ziffern haben (steht am Badge nach BT-PAIRING)")
+    pin = check_pin(body)
+    target = check_target(body)
     n = len(raw) // (W * H)
     if n < 1 or n > OS_MAX_FRAMES or len(raw) != n * W * H:
         raise ValueError("Ungültige Frame-Daten (%d Bytes)" % len(raw))
@@ -181,7 +209,29 @@ def start_send(body):
     if not 1000 <= frame_us <= 60_000_000:
         raise ValueError("Ungültige Bilddauer")
     set_send(state="sending", sent=0, total=0, message="Kodiere …")
-    threading.Thread(target=send_worker_os, args=(raw, n, frame_us, pin), daemon=True).start()
+    threading.Thread(target=send_worker_os, args=(raw, n, frame_us, pin, target), daemon=True).start()
+
+
+def clear_worker(target, pin):
+    try:
+        set_send(message="Suche Badge per Bluetooth – am Badge BT-PAIRING wählen …")
+        anim_upload.clear(target, pin=pin, timeout=60)
+        set_send(state="done", message="%s zurückgesetzt, der Badge zeigt wieder das Standardbild."
+                 % anim_upload.TARGET_NAMES[target])
+    except Exception as e:  # noqa: BLE001
+        set_send(state="error", message=str(e))
+
+
+def start_clear(body):
+    with lock:
+        if state["send"]["state"] == "sending":
+            raise ValueError("Es läuft schon eine Übertragung")
+    target = check_target(body)
+    if not target:
+        raise ValueError("Nur Start- und Ladebild lassen sich zurücksetzen")
+    pin = check_pin(body)
+    set_send(state="sending", sent=0, total=0, message="")
+    threading.Thread(target=clear_worker, args=(target, pin), daemon=True).start()
 
 # ---------------------------------------------------------------- HTTP
 
@@ -208,9 +258,10 @@ class Handler(BaseHTTPRequestHandler):
             if url == "/api/config":
                 return self._json({
                     "app": APP_ID, "W": W, "H": H,
-                    "os": {"max_frames": OS_MAX_FRAMES, "capacity": anim_upload.CAPACITY}})
+                    "os": {"max_frames": OS_MAX_FRAMES, "capacity": anim_upload.CAPACITY,
+                           "sprite_capacity": anim_upload.SPRITE_CAPACITY}})
             if url == "/api/videos":
-                return self._json(list_videos())
+                return self._json(list_media())
             if url == "/api/icons":
                 return self._json(icon_names())
             if url == "/api/status":
@@ -260,6 +311,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"cols": render_text(str(self._body().get("text", ""))[:2000])})
             if url == "/api/send":
                 start_send(self._body())
+                return self._json({"ok": True})
+            if url == "/api/clear":
+                start_clear(self._body())
                 return self._json({"ok": True})
             return self._json({"error": "unbekannt"}, 404)
         except (BrokenPipeError, ConnectionResetError):

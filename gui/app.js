@@ -3,12 +3,14 @@
 // Gesendet werden genau die Bits, die die Vorschau zeigt.
 
 const $ = (id) => document.getElementById(id);
+const IMAGE_EXT = /\.(png|jpe?g|webp|bmp|tiff?)$/i;   // wie IMAGE_EXT in gui.py
 const LED_COLORS = { red: '#ff3b30', green: '#30d158', blue: '#3a8bff', white: '#f2f2f2' };
+const ON_ACCENT = { red: '#fff', green: '#0b0d10', blue: '#fff', white: '#0b0d10' };   // lesbare Schrift auf der LED-Farbe
 const DEFAULTS = { fit: 'crop', cropY: 0.5, cropX: 0.5, zoom: 1, threshold: 128, invert: false, dither: false,
   mode: 'realtime', everyN: 10, color: 'red', start: 0, end: null };
 
 let CFG = null;          // Grenzen + Tempo-Modell vom Server
-let V = null;            // geladenes Video {id, w, h, fps, count, duration, data}
+let V = null;            // geladenes Video/Bild {id, w, h, fps, count, duration, image, data}
 let R = null;            // Ergebnis {indices, speed, n, frames, hist, warn, ...}
 const S = { ...DEFAULTS, src: 'video' };   // src: video | text | draw
 const T = { text: 'Hallo :heart:', eff: 'left', speed: 15, page: 2, invert: false };
@@ -19,6 +21,7 @@ let hoverIdx = null, dirty = true;
 // ------------------------------------------------------------------ Hilfen
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const de = (x, d = 1) => x.toFixed(d).replace('.', ',');
+const fmtSize = (b) => (b < 1024 ? b + ' B' : de(b / 1024) + ' KB');
 function fmtTime(s) {
   const m = Math.floor(s / 60);
   return m + ':' + de(s - m * 60, 1).padStart(4, '0');
@@ -44,19 +47,38 @@ async function api(path, body) {
   return j;
 }
 
+// ------------------------------------------------------------------ Ziel: Animation, Startbild, Ladebild
+// Wie STORE_ANIM/STORE_BOOT/STORE_CHARGE in firmware/src/store.h
+let TARGET = 0;
+const CHARGE_X0 = 16;   // Ladebild: Spalten 16-43, links davon die Akkuanzeige
+function area() { return TARGET === 2 ? { x0: CHARGE_X0, w: CFG.W - CHARGE_X0 } : { x0: 0, w: CFG.W }; }
+function capacity() { return TARGET ? CFG.os.sprite_capacity : CFG.os.capacity; }
+function tooBig(extra = '') {
+  return 'Zu groß: ' + fmtSize(R.bytes) + ', ' + ['das Badge hat ', 'das Startbild hat ', 'das Ladebild hat '][TARGET] +
+    de(capacity() / 1024) + ' KB.' + extra;
+}
+// Akkuanzeige des Ladebildschirms (res/bat-icon.xbm an Spalte 2, Zeile 2), hier 70 % voll
+const BATTERY = (() => {
+  const rows = ['############.', '#######....#.', '#######....##', '#######....##', '#######....##', '#######....#.', '############.'];
+  const out = [];
+  rows.forEach((r, y) => [...r].forEach((c, x) => { if (c === '#') out.push((y + 2) * 44 + x + 2); }));
+  return out;
+})();
+
 // ------------------------------------------------------------------ Geometrie: welcher Teil des Bildes wird genutzt
 function srcRect() {
-  const vw = V.w, vh = V.h, W = CFG.W, H = CFG.H;
-  if (S.fit === 'stretch') return { x: 0, y: 0, w: vw, h: vh, dw: W, dx: 0 };
+  const vw = V.w, vh = V.h, H = CFG.H, A = area();
+  if (S.fit === 'stretch') return { x: 0, y: 0, w: vw, h: vh, dw: A.w, dx: A.x0 };
   if (S.fit === 'letterbox') {
-    const dw = clamp(Math.round(H * (V.src_w / V.src_h)), 1, W);
-    return { x: 0, y: 0, w: vw, h: vh, dw, dx: Math.floor((W - dw) / 2) };
+    const dw = clamp(Math.round(H * (V.src_w / V.src_h)), 1, A.w);
+    return { x: 0, y: 0, w: vw, h: vh, dw, dx: A.x0 + Math.floor((A.w - dw) / 2) };
   }
-  // crop: größtes 4:1-Rechteck, durch Zoom verkleinert, per cropX/cropY verschoben
-  let w = vw, h = vw * H / W;
-  if (h > vh) { h = vh; w = vh * W / H; }
+  // crop: größtes Rechteck im Seitenverhältnis des nutzbaren Bereichs (44:11 bzw. 28:11),
+  // durch Zoom verkleinert, per cropX/cropY verschoben
+  let w = vw, h = vw * H / A.w;
+  if (h > vh) { h = vh; w = vh * A.w / H; }
   w /= S.zoom; h /= S.zoom;
-  return { x: (vw - w) * S.cropX, y: (vh - h) * S.cropY, w, h, dw: W, dx: 0 };
+  return { x: (vw - w) * S.cropX, y: (vh - h) * S.cropY, w, h, dw: A.w, dx: A.x0 };
 }
 
 // Flächenmittel-Gewichte für eine Achse: pro Zielpixel Liste [quellIndex, gewicht]
@@ -117,12 +139,12 @@ function binarize(gray, rect, bits, base, thr = S.threshold) {
 }
 
 // ------------------------------------------------------------------ Bildauswahl (wie video.py)
-// Jede Bilddauer geht, Grenze ist der Speicher (256 KB)
+// Jede Bilddauer geht, Grenze ist der Speicher (240 KB)
 function selection() {
   const fps = V.fps, MAX = CFG.os.max_frames;
   const s0 = clamp(Math.round(S.start * fps), 0, V.count - 1);
   const s1 = clamp(Math.round((S.end ?? V.duration) * fps), s0 + 1, V.count);
-  const n = S.mode === 'realtime' ? 1 : S.everyN;
+  const n = S.mode === 'realtime' || V.image ? 1 : S.everyN;
   const indices = [];
   for (let i = s0; i < s1 && indices.length < MAX; i += n) indices.push(i);
   const usedEnd = indices.length ? Math.min(indices[indices.length - 1] + n, s1) : s1;
@@ -165,8 +187,7 @@ function animSize(frames, count) {
 // ------------------------------------------------------------------ Text und Zeichnen -> Bilder
 function finishOwn(frames, n, frameDur) {
   R = { count: n, frames, frameDur, warn: '', bytes: animSize(frames, n) + 20, n: 1 };
-  if (R.bytes > CFG.os.capacity)
-    R.warn = 'Zu groß: ' + de(R.bytes / 1024) + ' KB, das Badge hat ' + de(CFG.os.capacity / 1024) + ' KB.';
+  if (R.bytes > capacity()) R.warn = tooBig();
   if (pos >= n) pos = 0;
   dirty = true;
   renderStatic();
@@ -185,7 +206,7 @@ function computeText() {
     fetchText().catch((e) => showMsg('Text: ' + e.message, 'err'));
     if (textFor === null) return;
   }
-  const C = textCols, w = C.length, W = CFG.W, H = CFG.H, px = W * H;
+  const C = textCols, w = C.length, A = area(), W = A.w, H = CFG.H, px = CFG.W * H;
   let x0s, dur;
   if (T.eff === 'fixed') {
     // passt: mittig; länger: Seite für Seite
@@ -201,14 +222,16 @@ function computeText() {
     const x0 = x0s[k], base = k * px;
     for (let x = 0; x < W; x++) {
       const c = x - x0, col = c >= 0 && c < w ? C[c] : 0;
-      for (let y = 0; y < H; y++) frames[base + y * W + x] = ((col >> y) & 1) ^ (T.invert ? 1 : 0);
+      for (let y = 0; y < H; y++) frames[base + y * CFG.W + A.x0 + x] = ((col >> y) & 1) ^ (T.invert ? 1 : 0);
     }
   }
   finishOwn(frames, n, dur);
 }
 function computeDraw() {
-  const px = CFG.W * CFG.H, n = D.frames.length, frames = new Uint8Array(n * px);
+  const px = CFG.W * CFG.H, n = D.frames.length, frames = new Uint8Array(n * px), x0 = area().x0;
   D.frames.forEach((f, k) => frames.set(f, k * px));
+  // Ladebild: links neben der Akkuanzeige bleibt alles dunkel
+  if (x0) for (let i = 0; i < frames.length; i++) if (i % CFG.W < x0) frames[i] = 0;
   finishOwn(frames, n, D.dur / 1000);
 }
 
@@ -228,9 +251,7 @@ function compute() {
   }
   R = { ...sel, count: n, frames, hist, rect, wx, wy };
   R.bytes = animSize(frames, n) + 20;   // + Inhaltsverzeichnis
-  if (R.bytes > CFG.os.capacity)
-    R.warn = 'Zu groß: ' + de(R.bytes / 1024) + ' KB, das Badge hat ' + de(CFG.os.capacity / 1024) +
-      ' KB. Bereich kürzen oder „Jedes N-te“/„Zeitraffer“ mit größerem N.';
+  if (R.bytes > capacity()) R.warn = tooBig(' Bereich kürzen oder „Jedes N-te“/„Zeitraffer“ mit größerem N.');
   if (pos >= n) pos = 0;
   persist();
   dirty = true;
@@ -247,13 +268,14 @@ function scheduleCompute() {
 const srcCanvas = $('srcCanvas'), srcCtx = srcCanvas.getContext('2d');
 const frameCanvas = document.createElement('canvas'), frameCtx = frameCanvas.getContext('2d');
 let frameImg = null;
-const SRC_SCALE = 5;
+// Anzeige ca. 640 px breit (Video: 128 px Arbeitsbreite x 5)
+const srcScale = () => Math.max(2, Math.round(640 / V.w));
 
 function drawSource() {
   if (!V || !R) return;
   const idx = hoverIdx ?? R.indices[pos] ?? R.s0;
   const vw = V.w, vh = V.h, d = V.data, off = idx * vw * vh;
-  if (!frameImg || frameImg.width !== vw) { frameCanvas.width = vw; frameCanvas.height = vh; frameImg = frameCtx.createImageData(vw, vh); }
+  if (!frameImg || frameImg.width !== vw || frameImg.height !== vh) { frameCanvas.width = vw; frameCanvas.height = vh; frameImg = frameCtx.createImageData(vw, vh); }
   const p = frameImg.data;
   for (let i = 0; i < vw * vh; i++) { const v = d[off + i]; p[i * 4] = p[i * 4 + 1] = p[i * 4 + 2] = v; p[i * 4 + 3] = 255; }
   frameCtx.putImageData(frameImg, 0, 0);
@@ -278,14 +300,17 @@ function drawSource() {
   srcCtx.strokeStyle = accent; srcCtx.lineWidth = 3; srcCtx.shadowColor = accent; srcCtx.shadowBlur = 12;
   srcCtx.strokeRect(rx + 1.5, ry + 1.5, rw - 3, rh - 3); srcCtx.shadowBlur = 0;
   // Beschriftung
-  const label = 'Ausschnitt → 44×11';
-  srcCtx.font = '600 ' + (13 * SRC_SCALE / 4) + 'px -apple-system, sans-serif';
+  const label = 'Ausschnitt → ' + r.dw + '×11';
+  srcCtx.font = '600 ' + (13 * srcScale() * V.w / 512) + 'px -apple-system, sans-serif';
   const tw = srcCtx.measureText(label).width + 16, ty = ry > 30 ? ry - 30 : Math.min(ch - 28, ry + rh + 6);
   srcCtx.fillStyle = 'rgba(0,0,0,.75)'; srcCtx.fillRect(rx, ty, tw, 24);
   srcCtx.fillStyle = '#fff'; srcCtx.fillText(label, rx + 8, ty + 17);
-  // Zeitstempel
+  drawTimestamp(idx, cw, ch);
+}
+function drawTimestamp(idx, cw, ch) {
+  if (V.image) return;
   const ts = fmtTime(idx / V.fps) + (hoverIdx != null ? '  (Zeitleiste)' : '');
-  srcCtx.fillStyle = 'rgba(0,0,0,.7)'; srcCtx.fillRect(cw - 150, ch - 30, 144, 24);
+  srcCtx.fillStyle = 'rgba(0,0,0,.75)'; srcCtx.fillRect(cw - 150, ch - 30, 144, 24);
   srcCtx.fillStyle = '#ddd'; srcCtx.fillText(ts, cw - 142, ch - 13);
 }
 
@@ -316,23 +341,21 @@ function drawBadgeShaped(idx) {
   srcCtx.strokeStyle = accent; srcCtx.lineWidth = 3; srcCtx.shadowColor = accent; srcCtx.shadowBlur = 12;
   srcCtx.strokeRect(x0 + 1.5, 1.5, w - 3, ch - 3); srcCtx.shadowBlur = 0;
   // Beschriftung
-  const squeeze = (V.src_w / V.src_h) / (CFG.W / CFG.H);
+  const squeeze = (V.src_w / V.src_h) / (r.dw / CFG.H);
   const label = S.fit === 'stretch'
-    ? 'gestreckt auf 44×11 – ' + de(1 / squeeze, 1) + '× in die Breite gezogen'
+    ? 'gestreckt auf ' + r.dw + '×11 – ' + de(1 / squeeze, 1) + '× in die Breite gezogen'
     : 'ganzes Bild – ' + r.dw + '×11 LEDs mittig, Rest bleibt dunkel';
   srcCtx.font = '600 15px -apple-system, sans-serif';
   srcCtx.fillStyle = 'rgba(0,0,0,.75)'; srcCtx.fillRect(6, 6, srcCtx.measureText(label).width + 16, 24);
   srcCtx.fillStyle = '#fff'; srcCtx.fillText(label, 14, 23);
-  const ts = fmtTime(idx / V.fps) + (hoverIdx != null ? '  (Zeitleiste)' : '');
-  srcCtx.fillStyle = 'rgba(0,0,0,.75)'; srcCtx.fillRect(cw - 150, ch - 30, 144, 24);
-  srcCtx.fillStyle = '#ddd'; srcCtx.fillText(ts, cw - 142, ch - 13);
+  drawTimestamp(idx, cw, ch);
 }
 
 // Bühne: Ausschnitt = Originalformat, Strecken/Ganz = Badge-Format 4:1
 function layoutStage() {
   if (!V) return;
   const badge = S.fit !== 'crop';
-  const cw = V.w * SRC_SCALE, ch = badge ? Math.round(cw * CFG.H / CFG.W) : V.h * SRC_SCALE;
+  const cw = V.w * srcScale(), ch = badge ? Math.round(cw * CFG.H / CFG.W) : V.h * srcScale();
   if (srcCanvas.width !== cw || srcCanvas.height !== ch) { srcCanvas.width = cw; srcCanvas.height = ch; }
   $('stage').style.aspectRatio = badge ? CFG.W + ' / ' + CFG.H : V.src_w + ' / ' + V.src_h;
   srcCanvas.style.cursor = badge ? 'default' : '';
@@ -405,6 +428,8 @@ function drawLeds() {
   for (let y = 0; y < CFG.H; y++)
     for (let x = 0; x < W; x++)
       ledCtx.drawImage(R.count && R.frames[base + y * W + x] ? sprites.on : sprites.off, x * pitch, y * pitch);
+  if (TARGET === 2)
+    for (const i of BATTERY) ledCtx.drawImage(sprites.on, (i % W) * pitch, Math.floor(i / W) * pitch);
 }
 
 // ------------------------------------------------------------------ Zeichnen: Zeitleiste
@@ -482,8 +507,8 @@ tl.addEventListener('pointerleave', () => { if (!tlDrag) { hoverIdx = null; dirt
 
 // ------------------------------------------------------------------ Infos
 function memOs() {
-  const cap = CFG.os.capacity, pct = 100 * R.bytes / cap;
-  $('memLabel').textContent = de(R.bytes / 1024) + ' / ' + de(cap / 1024, 0) + ' KB · ' + de(R.bytes / Math.max(1, R.count)) + ' B/Bild';
+  const cap = capacity(), pct = 100 * R.bytes / cap;
+  $('memLabel').textContent = fmtSize(R.bytes) + ' / ' + de(cap / 1024, 0) + ' KB · ' + de(R.bytes / Math.max(1, R.count)) + ' B/Bild';
   $('membar').style.gridTemplateColumns = '1fr';
   $('membar').innerHTML = '<div><i style="width:' + clamp(pct, 0, 100) + '%' + (pct > 100 ? ';background:#ff453a' : '') + '"></i></div>';
 }
@@ -493,12 +518,22 @@ function renderStaticOwn() {
     ['Bilder', String(n)],
     ['Bilddauer', R.frameDur >= 1 ? de(R.frameDur) + ' s' : de(R.frameDur * 1000, 0) + ' ms'],
     ['Ein Durchlauf', n === 1 ? 'steht' : fmtTime(dur)],
-    ['Größe', de(R.bytes / 1024) + ' KB'],
+    ['Größe', fmtSize(R.bytes)],
+  ];
+  $('stats').innerHTML = stats.map(([k, v]) => '<div class="stat"><b>' + v + '</b><span>' + k + '</span></div>').join('');
+  memOs();
+}
+function renderStaticImage() {
+  const stats = [
+    ['Bilder', '1'],
+    ['Auf dem Badge', 'steht'],
+    ['Größe', fmtSize(R.bytes)],
   ];
   $('stats').innerHTML = stats.map(([k, v]) => '<div class="stat"><b>' + v + '</b><span>' + k + '</span></div>').join('');
   memOs();
 }
 function renderStaticOs() {
+  if (V.image) return renderStaticImage();
   const n = R.count, dur = n * R.frameDur, src = (R.usedEnd - R.s0) / V.fps, factor = src / dur;
   const stats = [
     ['Bilder', String(n)],
@@ -525,7 +560,8 @@ function renderStatic() {
     dirty = true;
     return;
   }
-  $('srcInfo').textContent = V.name + ' · ' + V.src_w + '×' + V.src_h + ' · ' + de(V.fps) + ' fps · ' + fmtTime(V.duration);
+  $('srcInfo').textContent = V.name + ' · ' + V.src_w + '×' + V.src_h +
+    (V.image ? ' · Bild' : ' · ' + de(V.fps) + ' fps · ' + fmtTime(V.duration));
   renderStaticOs();
   drawHist();
   dirty = true;
@@ -589,7 +625,7 @@ function loop(t) {
   if (dirty && R) {
     dirty = false;
     drawLeds();
-    if (S.src === 'video' && V) { drawSource(); drawTimeline(); drawThrStrip(); }
+    if (S.src === 'video' && V) { drawSource(); if (!V.image) drawTimeline(); drawThrStrip(); }
     $('frameSlider').value = pos;
     $('frameLabel').textContent = (R.count ? pos + 1 : 0) + ' / ' + R.count;
   }
@@ -600,6 +636,17 @@ function loop(t) {
 function syncControls() {
   if (!['realtime', 'every', 'timelapse'].includes(S.mode)) S.mode = 'realtime';
   document.querySelectorAll('[data-src]').forEach((el) => el.classList.toggle('hidden', el.dataset.src !== S.src));
+  $('targetSeg').querySelectorAll('button').forEach((b) => b.classList.toggle('on', +b.dataset.v === TARGET));
+  $('clearBle').classList.toggle('hidden', !TARGET);
+  $('targetHint').textContent = [
+    'Ersetzt alle Animationen im Speicher (ANIMATION im Menü).',
+    'Läuft beim Einschalten einmal durch, ein Tastendruck überspringt es. Ein einzelnes Bild steht ' +
+      de(BOOT_STILL_S) + ' s.',
+    'Läuft in Schleife, wenn der Badge am USB-Kabel eingeschaltet wird. Nutzbar sind die rechten ' +
+      (CFG ? CFG.W - CHARGE_X0 : 28) + '×11 Pixel, links bleibt die Akkuanzeige.',
+  ][TARGET];
+  // Bild: keine Zeitleiste, keine Zeit-Einstellungen
+  if (V && V.image) document.querySelectorAll('[data-moving]').forEach((el) => el.classList.add('hidden'));
   document.querySelectorAll('[data-eff]').forEach((el) => el.classList.toggle('hidden', !el.dataset.eff.split(' ').includes(T.eff)));
   for (const [seg, val] of [['srcSeg', S.src], ['effSeg', T.eff], ['toolSeg', D.tool]])
     $(seg).querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === val));
@@ -630,6 +677,7 @@ function syncControls() {
   }
   document.documentElement.style.setProperty('--accent', LED_COLORS[S.color]);
   document.documentElement.style.setProperty('--accent-soft', LED_COLORS[S.color] + '2e');
+  document.documentElement.style.setProperty('--on-accent', ON_ACCENT[S.color]);
 }
 function bindSeg(id, key, cast = (v) => v) {
   $(id).addEventListener('click', (e) => {
@@ -682,6 +730,12 @@ function initControls() {
     if (e.code === 'ArrowRight') step(1);
   });
   $('sendBle').addEventListener('click', send);
+  $('clearBle').addEventListener('click', clearSprite);
+  $('targetSeg').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    TARGET = +b.dataset.v; store.set('target', TARGET);
+    syncControls(); compute(); drawEditor(); renderFrames();
+  });
   $('loadBtn').addEventListener('click', () => {
     const p = $('pathInput').value.trim() || $('videoSelect').value;
     if (p) loadVideo(p);
@@ -717,12 +771,14 @@ function drawEditor() {
   if (drawCanvas.width !== pitch * W) { drawCanvas.width = pitch * W; drawCanvas.height = pitch * H; }
   const f = D.frames[D.cur], n = D.frames.length;
   const prev = D.onion && n > 1 ? D.frames[(D.cur + n - 1) % n] : null;
-  const on = LED_COLORS[S.color];
+  const on = LED_COLORS[S.color], x0 = area().x0, bat = new Set(x0 ? BATTERY : []);
   drawCtx.fillStyle = '#050505'; drawCtx.fillRect(0, 0, drawCanvas.width, drawCanvas.height);
   for (let y = 0; y < H; y++)
     for (let x = 0; x < W; x++) {
       const i = y * W + x;
-      drawCtx.fillStyle = f[i] ? on : prev && prev[i] ? on + '44' : '#1c1f24';
+      // Ladebild: links die Akkuanzeige (nicht bemalbar)
+      if (x < x0) drawCtx.fillStyle = bat.has(i) ? '#5a6270' : '#101215';
+      else drawCtx.fillStyle = f[i] ? on : prev && prev[i] ? on + '44' : '#1c1f24';
       drawCtx.beginPath(); drawCtx.arc((x + 0.5) * pitch, (y + 0.5) * pitch, pitch * 0.4, 0, Math.PI * 2); drawCtx.fill();
     }
 }
@@ -784,7 +840,7 @@ function paintAt(e) {
   let changed = false;
   for (let k = 0; k <= steps; k++) {
     const px = Math.round(x0 + (x - x0) * k / steps), py = Math.round(y0 + (y - y0) * k / steps);
-    if (px < 0 || py < 0 || px >= CFG.W || py >= CFG.H) continue;
+    if (px < area().x0 || py < 0 || px >= CFG.W || py >= CFG.H) continue;
     const i = py * CFG.W + px;
     if (f[i] !== paintVal) { f[i] = paintVal; changed = true; }
   }
@@ -870,25 +926,38 @@ async function loadVideo(path) {
 }
 async function loadList() {
   const list = await api('/api/videos');
-  $('videoSelect').innerHTML = '<option value="">Video aus Downloads wählen …</option>' + list.map((v) =>
-    '<option value="' + v.path.replace(/"/g, '&quot;') + '">' + v.name.replace(/</g, '&lt;') +
-    ' (' + de(v.size / 1048576) + ' MB)</option>').join('');
+  const opt = (v) => '<option value="' + v.path.replace(/"/g, '&quot;') + '">' + v.name.replace(/</g, '&lt;') +
+    ' (' + de(v.size / 1048576) + ' MB)</option>';
+  const isImage = (v) => IMAGE_EXT.test(v.name);
+  const group = (label, items) => items.length ? '<optgroup label="' + label + '">' + items.map(opt).join('') + '</optgroup>' : '';
+  $('videoSelect').innerHTML = '<option value="">Video oder Bild aus Downloads wählen …</option>' +
+    group('Videos und GIFs', list.filter((v) => !isImage(v))) + group('Bilder', list.filter(isImage));
   return list;
 }
 
 // ------------------------------------------------------------------ Senden
 function showMsg(text, cls = '') { const m = $('sendMsg'); m.textContent = text; m.className = 'sendmsg ' + cls; }
+// Startbild aus einem einzelnen Bild: so lange steht es beim Einschalten
+const BOOT_STILL_S = 1.5;
 async function send() {
   if (!R || !R.count) return;
-  if (R.bytes > CFG.os.capacity) { showMsg(R.warn, 'err'); return; }
+  if (R.bytes > capacity()) { showMsg(R.warn, 'err'); return; }
   let bin = '';
   const chunk = 0x8000;
   for (let i = 0; i < R.frames.length; i += chunk) bin += String.fromCharCode.apply(null, R.frames.subarray(i, i + chunk));
-  $('sendBle').disabled = true;
+  const frameDur = TARGET === 1 && R.count === 1 ? BOOT_STILL_S : R.frameDur;
+  await runBadgeJob('/api/send', { frames: btoa(bin), frame_us: Math.round(frameDur * 1e6), target: TARGET });
+}
+async function clearSprite() {
+  await runBadgeJob('/api/clear', { target: TARGET });
+}
+// Auftrag an den Server geben und dessen Fortschritt anzeigen, bis er fertig ist
+async function runBadgeJob(path, body) {
+  $('sendBle').disabled = $('clearBle').disabled = true;
   $('progressWrap').classList.remove('hidden'); $('progressBar').style.width = '0%';
   showMsg('Bluetooth: am Badge BT-PAIRING wählen …');
   try {
-    await api('/api/send', { frames: btoa(bin), frame_us: Math.round(R.frameDur * 1e6), pin: $('pinIn').value.trim() });
+    await api(path, { ...body, pin: $('pinIn').value.trim() });
     for (;;) {
       await new Promise((r) => setTimeout(r, 300));
       const st = await api('/api/status');
@@ -900,7 +969,7 @@ async function send() {
   } catch (err) {
     showMsg(err.message, 'err');
   } finally {
-    $('sendBle').disabled = false;
+    $('sendBle').disabled = $('clearBle').disabled = false;
     setTimeout(() => $('progressWrap').classList.add('hidden'), 1500);
   }
 }
@@ -922,6 +991,7 @@ function drawLogo() {
 async function main() {
   CFG = await api('/api/config');
   S.color = store.get('color') || S.color;
+  TARGET = [0, 1, 2].includes(store.get('target')) ? store.get('target') : 0;
   loadOwn();
   initControls(); initThrStrip(); initOwn(); syncControls(); drawLogo(); makeSprites();
   api('/api/icons').then((names) => {

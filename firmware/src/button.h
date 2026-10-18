@@ -24,6 +24,17 @@ enum keys {
 #define KEY1_WAKE_EDGE		GPIO_ITMode_RiseEdge
 #endif
 
+/* Richtungstasten (hoch/heller bzw. runter/dunkler). KEY_SWAP_UPDOWN tauscht
+ * sie, z. B. wenn KEY1 am Gehaeuse unten liegt. Auswaehlen (KEY1 lang),
+ * Zurueck (KEY2 lang) und der Bootloader (KEY2) bleiben unveraendert */
+#ifdef KEY_SWAP_UPDOWN
+#define KEY_UP			KEY2
+#define KEY_DOWN		KEY1
+#else
+#define KEY_UP			KEY1
+#define KEY_DOWN		KEY2
+#endif
+
 #define isPressed(key) 		((key) ? \
 				!GPIOB_ReadPortPin(KEY2_PIN) : \
 				KEY1_IS_DOWN())

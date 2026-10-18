@@ -223,12 +223,12 @@ static void test_upload(const char *path)
 	memset(events, 0, sizeof(events));
 	printf("%s: Upload %u B, CRC %08X\n", path, len, crc);
 
-	EXPECT(store_up_begin(len, crc) == UP_OK, "begin");
+	EXPECT(store_up_begin(STORE_ANIM, len, crc) == UP_OK, "begin");
 	EXPECT(store_count() == 0, "Speicher waehrend des Uploads nicht leer");
 	uint32_t cut = len * 2 / 5;
 	send_all(b, len, 0, cut);
 	// Verbindung weg, neu verbinden: gleicher Beginn setzt fort
-	EXPECT(store_up_begin(len, crc) == UP_OK, "begin (Fortsetzen)");
+	EXPECT(store_up_begin(STORE_ANIM, len, crc) == UP_OK, "begin (Fortsetzen)");
 	store_up_status(&st);
 	EXPECT(st.state == UP_RX && st.received == cut, "Fortsetzen bei %u statt %u", st.received, cut);
 	// Paket mit Luecke wird verworfen
@@ -261,12 +261,12 @@ static void test_upload(const char *path)
 		EXPECT(errs == 0, "Decoder-Fehler");
 	}
 	// Gleicher Upload noch mal: Badge meldet "schon fertig"
-	EXPECT(store_up_begin(len, crc) == UP_OK, "begin nach Abschluss");
+	EXPECT(store_up_begin(STORE_ANIM, len, crc) == UP_OK, "begin nach Abschluss");
 	store_up_status(&st);
 	EXPECT(st.state == UP_DONE && store_count() == count, "Abschluss ging verloren");
 
 	// Falsche CRC
-	EXPECT(store_up_begin(len, crc ^ 1) == UP_OK, "begin falsche CRC");
+	EXPECT(store_up_begin(STORE_ANIM, len, crc ^ 1) == UP_OK, "begin falsche CRC");
 	send_all(b, len, 0, len);
 	store_up_end();
 	run_tasks();
@@ -278,7 +278,7 @@ static void test_upload(const char *path)
 	uint8_t *c = malloc(len);
 	memcpy(c, b, len);
 	c[0] ^= 0xFF;
-	EXPECT(store_up_begin(len, crc32_update(0, c, len)) == UP_OK, "begin kaputt");
+	EXPECT(store_up_begin(STORE_ANIM, len, crc32_update(0, c, len)) == UP_OK, "begin kaputt");
 	send_all(c, len, 0, len);
 	store_up_end();
 	run_tasks();
@@ -287,20 +287,20 @@ static void test_upload(const char *path)
 	free(c);
 
 	// Zu gross
-	EXPECT(store_up_begin(STORE_CAP + 1, 0) == UP_ERR_SIZE, "zu gross angenommen");
+	EXPECT(store_up_begin(STORE_ANIM, STORE_CAP + 1, 0) == UP_ERR_SIZE, "zu gross angenommen");
 
 	// Umwandlung alter Daten waehrend eines Uploads: Umwandlung gewinnt
-	EXPECT(store_up_begin(len, crc) == UP_OK, "begin vor Umwandlung");
+	EXPECT(store_up_begin(STORE_ANIM, len, crc) == UP_OK, "begin vor Umwandlung");
 	send_all(b, len, 0, len / 2);
 	store_convert_legacy();
-	EXPECT(store_up_begin(len, crc) == UP_ERR_BUSY, "Upload waehrend Umwandlung angenommen");
+	EXPECT(store_up_begin(STORE_ANIM, len, crc) == UP_ERR_BUSY, "Upload waehrend Umwandlung angenommen");
 	run_tasks();
 	store_up_status(&st);
 	EXPECT(st.state == UP_IDLE && store_count() == lconv_count(), "nach Umwandlung: %u, %d",
 		st.state, store_count());
 
 	// und danach wieder ein vollstaendiger Upload
-	EXPECT(store_up_begin(len, crc) == UP_OK, "begin danach");
+	EXPECT(store_up_begin(STORE_ANIM, len, crc) == UP_OK, "begin danach");
 	send_all(b, len, 0, len);
 	store_up_end();
 	run_tasks();
@@ -308,6 +308,64 @@ static void test_upload(const char *path)
 	EXPECT(st.state == UP_DONE && store_count() == count, "Upload nach Umwandlung");
 	EXPECT(flash_errors == 0, "%d Flash-Fehler", flash_errors);
 	free(b);
+}
+
+// Start-/Ladebild: eigene Bereiche, der Animationsspeicher bleibt unberuehrt
+static void test_sprite(const char *anim_bndl, const char *sprite_bndl)
+{
+	uint32_t len, slen;
+	uint8_t *b = read_file(anim_bndl, &len), *sp = read_file(sprite_bndl, &slen);
+	uint32_t crc = crc32_update(0, b, len), scrc = crc32_update(0, sp, slen);
+	const uint8_t *data;
+	uint32_t n;
+	store_status_t st;
+	garbage_flash();
+	flash_errors = 0;
+	printf("%s: Start-/Ladebild %u B\n", sprite_bndl, slen);
+
+	EXPECT(store_sprite(STORE_BOOT, &data, &n) != 0, "Startbild in Muell-Flash gefunden");
+	store_up_begin(STORE_BOOT, slen, 0); // Upload-Zustand des vorigen Tests verwerfen
+	EXPECT(store_up_begin(STORE_ANIM, len, crc) == UP_OK, "begin Animationen");
+	send_all(b, len, 0, len);
+	store_up_end();
+	run_tasks();
+	int count = store_count();
+	EXPECT(count > 0, "Animationen fehlen");
+
+	for (int t = STORE_BOOT; t <= STORE_CHARGE; t++) {
+		// gleiche Laenge/CRC, anderes Ziel: kein Fortsetzen, sondern neuer Upload
+		EXPECT(store_up_begin(t, slen, scrc) == UP_OK, "begin Ziel %d", t);
+		store_up_status(&st);
+		EXPECT(st.target == t && st.received == 0, "Ziel %d: target %u, received %u", t, st.target, st.received);
+		send_all(sp, slen, 0, slen);
+		EXPECT(store_up_end() == UP_OK, "end Ziel %d", t);
+		run_tasks();
+		store_up_status(&st);
+		EXPECT(st.state == UP_DONE, "Ziel %d: Zustand %u, Fehler %u", t, st.state, st.err);
+		EXPECT(store_sprite(t, &data, &n) == 0, "Ziel %d nicht lesbar", t);
+		static anim_t a;
+		EXPECT(anim_open(&a, data, n) == 0, "Ziel %d: kein ANIM", t);
+		EXPECT(store_count() == count, "Animationen nach Ziel %d: %d statt %d", t, store_count(), count);
+	}
+	EXPECT(memcmp(STORE_PTR(STORE_PAYLOAD), b, len) == 0, "Animationen ueberschrieben");
+	EXPECT(store_up_begin(STORE_BOOT, SPRITE_CAP + 1, 0) == UP_ERR_SIZE, "zu grosses Startbild angenommen");
+	EXPECT(store_up_begin(STORE_TARGETS, slen, scrc) != UP_OK, "unbekanntes Ziel angenommen");
+	store_up_status(&st);
+
+	EXPECT(store_clear(STORE_BOOT) == UP_OK, "clear");
+	EXPECT(store_sprite(STORE_BOOT, &data, &n) != 0, "Startbild nach clear noch da");
+	EXPECT(store_sprite(STORE_CHARGE, &data, &n) == 0, "Ladebild nach clear Startbild weg");
+	EXPECT(store_clear(STORE_ANIM) != UP_OK, "clear Animationen angenommen");
+	EXPECT(store_count() == count, "Animationen nach clear");
+	// neuer Animations-Upload laesst die Bilder stehen
+	EXPECT(store_up_begin(STORE_ANIM, len, crc ^ 1) == UP_OK, "begin Animationen 2");
+	send_all(b, len, 0, len);
+	store_up_end();
+	run_tasks();
+	EXPECT(store_sprite(STORE_CHARGE, &data, &n) == 0, "Ladebild nach Animations-Upload weg");
+	EXPECT(flash_errors == 0, "%d Flash-Fehler", flash_errors);
+	free(b);
+	free(sp);
 }
 
 int main(int argc, char **argv)
@@ -325,6 +383,9 @@ int main(int argc, char **argv)
 			}
 		} else if (!strcmp(argv[i], "--upload") && i + 1 < argc) {
 			test_upload(argv[++i]);
+		} else if (!strcmp(argv[i], "--sprite") && i + 2 < argc) {
+			test_sprite(argv[i + 1], argv[i + 2]);
+			i += 2;
 		}
 	}
 	puts(fails ? "FEHLER" : "ALLES OK");

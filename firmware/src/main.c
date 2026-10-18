@@ -15,11 +15,13 @@
 #include "game.h"
 #include "flappy.h"
 #include "pong.h"
+#include "life.h"
 #ifdef FLASHTEST
 #include "flashtest.h"
 #endif
 #include "player.h"
 #include "store.h"
+#include "anim.h"
 
 #include "power.h"
 #include "data.h"
@@ -497,6 +499,34 @@ static void sw_back()
 }
 
 // Clock submenu: 0 = Time, 1 = Stopwatch
+/* Untermenues: KEY_UP/KEY_DOWN bewegen den Cursor, ohne Umlauf */
+static int *nav_sel;
+static int nav_count;
+static void (*nav_disp)(void);
+
+static void nav_up()
+{
+    if (*nav_sel > 0)
+        (*nav_sel)--;
+    nav_disp();
+}
+
+static void nav_down()
+{
+    if (*nav_sel < nav_count - 1)
+        (*nav_sel)++;
+    nav_disp();
+}
+
+static void nav_bind(int *sel, int count, void (*disp)(void))
+{
+    nav_sel = sel;
+    nav_count = count;
+    nav_disp = disp;
+    btn_onOnePress(KEY_UP, nav_up);
+    btn_onOnePress(KEY_DOWN, nav_down);
+}
+
 static int clock_submenu_sel = 0;
 
 static void disp_clock_submenu()
@@ -509,12 +539,6 @@ static void disp_clock_submenu()
 
     fb_puts_small("TIME", 4, 4, 0);
     fb_puts_small("STOPWATCH", 9, 4, 6);
-}
-
-static void clock_submenu_nav()
-{
-    clock_submenu_sel ^= 1;
-    disp_clock_submenu();
 }
 
 static void clock_submenu_select()
@@ -553,12 +577,6 @@ static void disp_security_submenu()
     fb_puts_small("DISABLE", 7, 4, 6);
 }
 
-static void security_submenu_nav()
-{
-    security_submenu_sel ^= 1;
-    disp_security_submenu();
-}
-
 static void security_submenu_select()
 {
     badge_cfg.ble_security = (security_submenu_sel == 0) ? 1 : 0;
@@ -575,12 +593,6 @@ static void disp_settings_submenu()
     fb_putchar_small('>', 0, settings_sel ? 6 : 0);
     fb_puts_small("BRIGHTNESS", 10, 4, 0);
     fb_puts_small("SECURITY", 8, 4, 6);
-}
-
-static void settings_nav()
-{
-    settings_sel ^= 1;
-    disp_settings_submenu();
 }
 
 /* Helligkeit: badge_cfg.led_brightness 0..3 = 25..100 % Leuchtdauer (wie
@@ -643,8 +655,8 @@ static void enter_brightness()
 {
     brightness_saved = badge_cfg.led_brightness;
     badge_cfg.led_brightness = bright_order[bright_step()];
-    btn_onOnePress(KEY1, brightness_up);
-    btn_onOnePress(KEY2, brightness_down);
+    btn_onOnePress(KEY_UP, brightness_up);
+    btn_onOnePress(KEY_DOWN, brightness_down);
 #if HW_KEY_COUNT == 4
     auxbtn_onOnePress(KEY3, brightness_save);
     auxbtn_onOnePress(KEY4, brightness_cancel);
@@ -666,8 +678,7 @@ static void settings_select()
 static void enter_settings_submenu()
 {
     stop_all_animation();
-    btn_onOnePress(KEY1, settings_nav);
-    btn_onOnePress(KEY2, settings_nav);
+    nav_bind(&settings_sel, 2, disp_settings_submenu);
 #if HW_KEY_COUNT == 4
     auxbtn_onOnePress(KEY3, settings_select);
     auxbtn_onOnePress(KEY4, return_to_menu);
@@ -694,8 +705,7 @@ static void enter_security_submenu()
     stop_all_animation();
     // cursor starts on current state
     security_submenu_sel = badge_cfg.ble_security ? 0 : 1;
-    btn_onOnePress(KEY1, security_submenu_nav);   // navigate up/down
-    btn_onOnePress(KEY2, security_submenu_nav);   // navigate up/down
+    nav_bind(&security_submenu_sel, 2, disp_security_submenu);
 #if HW_KEY_COUNT == 4
     auxbtn_onOnePress(KEY3, security_submenu_select);  // confirm
     auxbtn_onOnePress(KEY4, enter_settings_submenu);   // cancel
@@ -713,8 +723,7 @@ static void enter_clock_submenu()
     stop_all_animation();
     clock_submenu_sel = 0;
 
-    btn_onOnePress(KEY1, clock_submenu_nav);
-    btn_onOnePress(KEY2, clock_submenu_nav);
+    nav_bind(&clock_submenu_sel, 2, disp_clock_submenu);
 #if HW_KEY_COUNT == 4
 	btn_onLongPress(KEY1, NULL);
     btn_onLongPress(KEY2, NULL);
@@ -728,18 +737,18 @@ static void enter_clock_submenu()
     disp_clock_submenu();
 }
 
-// Games submenu: 0 = Snake, 1 = Flappy, 2 = Pong (3/4 = Flash-/BLE-Test, 5 = ANIM)
+// Games submenu: 0 = Snake, 1 = Flappy, 2 = Pong, 3 = Life (4/5 = Flash-/BLE-Test, 6 = ANIM)
 #ifdef FLASHTEST
-#define GAMES_COUNT 6
+#define GAMES_COUNT 7
 #else
-#define GAMES_COUNT 3
+#define GAMES_COUNT 4
 #endif
 static int games_submenu_sel = 0;
 
 static void disp_games_submenu(void)
 {
     memset(fb, 0, sizeof(fb));
-    static const char *labels[] = { "SNAKE", "FLAPPY", "PONG", "FTEST", "BLETEST", "ANIM" };
+    static const char *labels[] = { "SNAKE", "FLAPPY", "PONG", "LIFE", "FTEST", "BLETEST", "ANIM" };
 
     int page  = games_submenu_sel / 2;
     int item0 = page * 2;
@@ -756,12 +765,6 @@ static void disp_games_submenu(void)
     }
 }
 
-static void games_submenu_nav(void)
-{
-    games_submenu_sel = (games_submenu_sel + 1) % GAMES_COUNT;
-    disp_games_submenu();
-}
-
 static void games_submenu_select(void)
 {
     mode = GAME;
@@ -776,14 +779,17 @@ static void games_submenu_select(void)
         case 2:
             pong_start((uint16_t *)fb);
             break;
-#ifdef FLASHTEST
         case 3:
+            life_start((uint16_t *)fb);
+            break;
+#ifdef FLASHTEST
+        case 4:
             flashtest_start((uint16_t *)fb);
             break;
-        case 4:
+        case 5:
             bletest_start((uint16_t *)fb);
             break;
-        case 5:
+        case 6:
             anim_start((uint16_t *)fb);
             break;
 #endif
@@ -795,8 +801,7 @@ static void enter_games_submenu(void)
     games_submenu_sel = 0;
     stop_all_animation();
 
-    btn_onOnePress(KEY1, games_submenu_nav);
-    btn_onOnePress(KEY2, games_submenu_nav);
+    nav_bind(&games_submenu_sel, GAMES_COUNT, disp_games_submenu);
 #if HW_KEY_COUNT == 4
     auxbtn_onOnePress(KEY3, games_submenu_select);
     auxbtn_onOnePress(KEY4, return_to_menu);
@@ -818,8 +823,8 @@ void return_to_menu()
     clock_active = 0;
 
     mode = MENU;
-    btn_onOnePress(KEY1, menu_up);
-    btn_onOnePress(KEY2, menu_down);
+    btn_onOnePress(KEY_UP, menu_up);
+    btn_onOnePress(KEY_DOWN, menu_down);
 #if HW_KEY_COUNT == 4
     btn_onLongPress(KEY1, NULL);
     btn_onLongPress(KEY2, NULL);
@@ -846,28 +851,82 @@ static int charging_wait_key(int ms)
 	return 0;
 }
 
+#define CHARGE_SPRITE_COL 16  // eigenes Ladebild: Spalten 16-43, links der Akku
+
 static void disp_charging()
 {
+	static anim_t a; // eigenes Ladebild (STORE_CHARGE), sonst FOSSASIA-Logo
+	const uint8_t *data;
+	uint32_t len;
+	int own = !store_sprite(STORE_CHARGE, &data, &len) && !anim_open(&a, data, len);
+	uint32_t ms = 0, next_bat = 0, next_frame_us = 0;
 	int blink = 0;
-	while (1) {
-		btn_tick();
-		int percent = batt_raw2percent(batt_raw());
 
-		if (charging_status()) {
+	while (1) {
+		if (ms >= next_bat) {
+			btn_tick();
+			int percent = batt_raw2percent(batt_raw());
+
+			if (!charging_status()) {
+				disp_bat_stt(percent, 7, 2);
+				DelayMs(500);
+				return;
+			}
 			disp_bat_stt(blink ? percent : 0, 2, 2);
-			if (ani_xbm_next_frame(&fabm_xbm, fb, 16, 0) == 0) {
+			if (!own && ani_xbm_next_frame(&fabm_xbm, fb, 16, 0) == 0) {
 				fb_puts(VERSION_ABBR, sizeof(VERSION_ABBR), 16, 2);
 				fb_putchar(' ', 40, 2);
 			}
 			blink = !blink;
-			if (charging_wait_key(500))
-				return;
-		} else {
-			disp_bat_stt(percent, 7, 2);
-			DelayMs(500);
+			next_bat += 500;
+		}
+		if (own && ms * 1000 >= next_frame_us) {
+			uint16_t fr[LED_COLS];
+			if (anim_next(&a, fr))
+				own = 0; // kaputt: ab jetzt Standard
+			else
+				for (int x = CHARGE_SPRITE_COL; x < LED_COLS; x++)
+					fb[x] = fr[x];
+			next_frame_us += a.frame_us ? a.frame_us : 1000;
+		}
+		if (charging_wait_key(10))
 			return;
+		ms += 10;
+	}
+}
+
+/* Eigenes Startbild (STORE_BOOT) einmal abspielen, Tastendruck bricht ab.
+ * Eine beim Aufwecken noch gedrueckte Taste zaehlt erst nach dem Loslassen.
+ * 0 = keins vorhanden, dann laeuft das Standard-Startbild */
+static int play_boot_sprite()
+{
+	static anim_t a;
+	const uint8_t *data;
+	uint32_t len;
+	if (store_sprite(STORE_BOOT, &data, &len) || anim_open(&a, data, len))
+		return 0;
+
+	int armed = 0;
+	uint32_t us = 0, next_us = 0;
+	for (uint32_t f = 0; f < a.frames; f++) {
+		if (anim_next(&a, (uint16_t *)fb))
+			break;
+		next_us += a.frame_us;
+		for (; us < next_us; us += 1000) {
+			int down = isPressed(KEY1) || isPressed(KEY2);
+			if (down && armed) {
+				while (isPressed(KEY1) || isPressed(KEY2))
+					DelayMs(10);
+				goto done;
+			}
+			if (!down)
+				armed = 1;
+			DelayMs(1);
 		}
 	}
+done:
+	memset((void *)fb, 0, sizeof(fb));
+	return 1;
 }
 
 static void mode_setup_normal()
@@ -1165,8 +1224,8 @@ int main()
 #endif
 
 	btn_init();
-	btn_onOnePress(KEY1, menu_up);
-	btn_onOnePress(KEY2, menu_down);
+	btn_onOnePress(KEY_UP, menu_up);
+	btn_onOnePress(KEY_DOWN, menu_down);
 	btn_onLongPress(KEY1, menu_select);
 
 #if HW_KEY_COUNT == 4
@@ -1184,7 +1243,8 @@ int main()
 		.h = badge_cfg.splash_bm_h,
 		.fh = badge_cfg.splash_bm_fh,
 	};
-	play_splash(&spl, 0, 0, badge_cfg.splash_speedT);
+	if (!play_boot_sprite())
+		play_splash(&spl, 0, 0, badge_cfg.splash_speedT);
 
 	store_init(); // alte Texte/Bitmaps ggf. ins neue Format umwandeln
 
@@ -1200,6 +1260,7 @@ int main()
 	game_init();
 	flappy_init();
 	pong_init();
+	life_init();
 #ifdef FLASHTEST
 	flashtest_init();
 #endif

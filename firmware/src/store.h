@@ -1,7 +1,10 @@
 #ifndef __STORE_H__
 #define __STORE_H__
 
-/* Animationsspeicher im freien Code-Flash (0x30000-0x6FFFF, 256 KB).
+/* Animationsspeicher im freien Code-Flash (0x30000-0x6BFFF, 240 KB), dahinter
+ * je 8 KB fuer ein eigenes Start- und Ladebild (0x6C000, 0x6E000).
+ * Alle drei Bereiche haben denselben Aufbau (unten), Start- und Ladebild
+ * nutzen nur den ersten Eintrag ihres Pakets.
  * Firmware-Updates per wchisp loeschen nur die Sektoren der Firmware, der
  * Bereich bleibt also erhalten. Der Linker prueft, dass die Firmware unter
  * STORE_BASE bleibt (Link.ld).
@@ -30,13 +33,24 @@
 #include <stdint.h>
 
 #define STORE_BASE       0x30000
-#define STORE_END        0x70000   // FLASH_ROM_MAX_SIZE, danach DataFlash
+#define STORE_END        0x6C000   // danach Start- und Ladebild
+#define SPRITE_SIZE      0x2000
+#define SPRITE_END       0x70000   // FLASH_ROM_MAX_SIZE, danach DataFlash
 #ifndef STORE_PTR
 #define STORE_PTR(addr)  ((const uint8_t *)(addr)) // Host-Test: Flash im RAM
 #endif
 #define STORE_PAYLOAD    (STORE_BASE + 256)
 #define STORE_CAP        (STORE_END - STORE_PAYLOAD)
+#define SPRITE_CAP       (SPRITE_SIZE - 256)
 #define STORE_MAX_ITEMS  32
+
+// Ziel eines Uploads
+enum {
+	STORE_ANIM = 0,  // Animationen (ANIMATION im Menue)
+	STORE_BOOT,      // Startbild, laeuft einmal beim Einschalten
+	STORE_CHARGE,    // Ladebild, Spalten 16-43 neben der Akkuanzeige
+	STORE_TARGETS,
+};
 
 // Zustand des Uploads (BLE-Dienst 0xF070, src/ble/profile/upload.c)
 enum {
@@ -79,8 +93,7 @@ typedef struct {
 	uint16_t mtu;
 	uint16_t interval;  // Verbindungsintervall in 1,25 ms
 	uint8_t last;       // Ergebnis des letzten Befehls (UP_OK/UP_ERR_*)
-	uint16_t step_max;  // laengster Hintergrundschritt seit Start, in 625 us
-	uint16_t rx_done;   // Dauer des Abschlusses beim alten Upload, in 625 us
+	uint8_t target;     // Ziel des laufenden/letzten Uploads (STORE_*)
 } __attribute__((packed)) store_status_t;
 
 void store_init(void);       // beim Start, vor TMOS: wandelt ggf. alte Daten um
@@ -91,8 +104,12 @@ int store_count(void);
 int store_item(int i, const uint8_t **data, uint32_t *len, uint16_t *repeat);
 int store_busy(void);        // es wird gerade geschrieben
 
+// eigenes Start-/Ladebild (STORE_BOOT/STORE_CHARGE), 0 = vorhanden
+int store_sprite(int target, const uint8_t **data, uint32_t *len);
+
 // Upload, Aufruf aus dem GATT-Callback
-uint8_t store_up_begin(uint32_t total, uint32_t crc);
+uint8_t store_up_begin(uint8_t target, uint32_t total, uint32_t crc);
+uint8_t store_clear(uint8_t target);  // Start-/Ladebild entfernen (Standard)
 uint8_t store_up_data(uint32_t off, const uint8_t *p, uint32_t n);
 uint8_t store_up_end(void);
 void store_up_status(store_status_t *s);
@@ -103,7 +120,5 @@ void store_convert_legacy(void);
 int store_conv_progress(void);  // 0..100
 
 uint32_t crc32_update(uint32_t crc, const uint8_t *p, uint32_t n);
-
-extern uint16_t store_diag_rx_done; // Diagnose, setzt legacyctrl.c
 
 #endif /* __STORE_H__ */
