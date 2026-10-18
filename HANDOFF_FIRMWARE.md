@@ -45,15 +45,12 @@ Dateien `src/anim.c/.h`, `flashtest.c/.h`, `store.c/.h`, `player.c/.h`, `legacyc
 ## Nächste Schritte
 1. Wunschliste des Nutzers (18.10.) ist umgesetzt: Tasten tauschen, Game of Life, Bilder im Studio, eigenes Start-
    und Ladebild (Patch 33), Crewmate als Standard (Patch 34). Eigenes Startbild und die eingebauten Standardbilder
-   am Badge bestätigt (Nutzer: „passt“). Danach (18.10.): LIFE an erster Stelle unter GAMES (Patch 35, geflasht,
-   Bootloader per KEY2 belegt, Menü am Badge noch nicht ausdrücklich bestätigt) und App-Effekte im Studio-Text
-   (s. „Projekt-Kontext“)
-2. Offen: Text mit App-Effekten aus dem Studio ans Badge senden und mit der Vorschau vergleichen (am Badge
-   BT-PAIRING wählen). Senden ist derselbe Weg wie bei Zeichnen/Medien, nur die Bildberechnung ist neu
-3. Achtung: Start-/Ladebild nie an eine Firmware vor Patch 33 senden. Die kennt das Ziel-Byte nicht und löscht beim
+   am Badge bestätigt (Nutzer: „passt“). Danach (18.10.): LIFE an erster Stelle unter GAMES (Patch 35) und
+   App-Effekte im Studio-Text (s. „Projekt-Kontext“), beides am Badge bestätigt (Nutzer: „passt“)
+2. Achtung: Start-/Ladebild nie an eine Firmware vor Patch 33 senden. Die kennt das Ziel-Byte nicht und löscht beim
    Beginn Block 0 des Animationsspeichers (`anim_upload` bricht danach ab, weil `target` im Status fehlt)
-4. USB-Problem #152: bräuchte einen USB-UART-Adapter, den der Nutzer nicht hat. Nicht weiter verfolgen
-5. Alles committet und gepusht (18.10.2026, ca. 13:05: bis Patch 35 und Studio-Text mit App-Effekten)
+3. USB-Problem #152: bräuchte einen USB-UART-Adapter, den der Nutzer nicht hat. Nicht weiter verfolgen
+4. Alles committet und gepusht (18.10.2026, ca. 13:05: bis Patch 35 und Studio-Text mit App-Effekten)
 
 ## Ergebnisse Umbau (17.10.2026, am Badge gemessen)
 - **Verbindungsabbruch beim alten BLE-Upload** hatte drei Ursachen, alle behoben: (a) `legacy_ble_rx()` stellte beim
@@ -310,6 +307,6 @@ dort verboten (illegal instruction). Interrupts deshalb über `PFIC->IRER` absch
 - Badge Studio „Text“ (18.10.): Effekte wie die Badge-Magic-App: 9 Animationen (Links … Laser, Werte wie
   `LEGACY_GET_ANIMATION`), Tempo 1–8, Invertieren (invertiert die Textspalten wie die App), Blinken, Laufrahmen.
   `appFrames()` in `gui/app.js` ist ein Port von `animation.c` + `lconv_next()`, gegen den C-Code bildgenau
-  geprüft (396 Fälle, 91.089 Bilder). `/api/text` liefert dafür volle 8-px-Spalten. Senden noch nicht am Badge getestet
+  geprüft (396 Fälle, 91.089 Bilder). `/api/text` liefert dafür volle 8-px-Spalten. Am Badge getestet (passt)
 - `badge.py`: `--anim` leitet an `anim_upload` weiter, `OS_TICK_MS`/`OS_ANIM_FRAME_MS` = Tempo-Modell der
   Open-Source-Firmware
