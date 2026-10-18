@@ -1,3 +1,4 @@
+/* Geaendert fuer led-badge, Liste der Aenderungen: docs/firmware.md */
 #ifndef __LEDDRV_H__
 #define __LEDDRV_H__
 

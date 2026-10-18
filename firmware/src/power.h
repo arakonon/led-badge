@@ -1,3 +1,4 @@
+/* Geaendert fuer led-badge, Liste der Aenderungen: docs/firmware.md */
 #ifndef __RESET_H__
 #define __RESET_H__
 

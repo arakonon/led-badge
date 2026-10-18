@@ -1,3 +1,4 @@
+/* Geaendert fuer led-badge, Liste der Aenderungen: docs/firmware.md */
 #define bluetooth_width 24
 #define bluetooth_height 66
 static const unsigned char bluetooth_bits[] = {

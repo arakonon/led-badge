@@ -1,3 +1,4 @@
+/* Geaendert fuer led-badge, Liste der Aenderungen: docs/firmware.md */
 #ifndef __BLE_SETUP_H__
 #define __BLE_SETUP_H__
 

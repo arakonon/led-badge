@@ -1,3 +1,4 @@
+/* Neu fuer led-badge, Apache-2.0 wie die uebrige Firmware (siehe docs/firmware.md) */
 /* malloc-Grenze: _sbrk aus libnosys prueft nichts, der Heap wuchs still in
  * den Stack. Dieses _sbrk ersetzt es und laesst HEAP_STACK_GAP Bytes Abstand
  * zum aktuellen Stackzeiger, malloc liefert dann NULL. */

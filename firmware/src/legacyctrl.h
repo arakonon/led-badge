@@ -1,3 +1,4 @@
+/* Geaendert fuer led-badge, Liste der Aenderungen: docs/firmware.md */
 #ifndef __LEGACYCTRL_H__
 #define __LEGACYCTRL_H__
 

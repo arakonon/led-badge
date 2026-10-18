@@ -1,3 +1,4 @@
+/* Geaendert fuer led-badge, Liste der Aenderungen: docs/firmware.md */
 #ifndef FONT3X5_H
 #define FONT3X5_H
 

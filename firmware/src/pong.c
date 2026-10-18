@@ -1,3 +1,4 @@
+/* Geaendert fuer led-badge, Liste der Aenderungen: docs/firmware.md */
 #include "pong.h"
 #include "leddrv.h"
 #include "CH58xBLE_LIB.h"

@@ -1,3 +1,4 @@
+/* Geaendert fuer led-badge, Liste der Aenderungen: docs/firmware.md */
 #define fossasia_badgemagic_ani_width 26
 #define fossasia_badgemagic_ani_height 33
 static const unsigned char fossasia_badgemagic_ani_bits[] = {

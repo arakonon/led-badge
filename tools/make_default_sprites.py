@@ -136,12 +136,14 @@ def main():
     boot, charge = boot_anim(), charge_anim()
     src = HERE.parent / "firmware" / "src" / "res"
     (src / "default_sprites.h").write_text(
+        "/* Neu fuer led-badge, Apache-2.0 wie die uebrige Firmware (siehe docs/firmware.md) */\n"
         "/* Erzeugt von tools/make_default_sprites.py, nicht von Hand aendern */\n"
         "#ifndef __DEFAULT_SPRITES_H__\n#define __DEFAULT_SPRITES_H__\n\n#include <stdint.h>\n\n"
         "// Standard-Start- und -Ladebild (ANIM v1), solange kein eigenes gespeichert ist\n"
         "extern const uint8_t default_boot_anim[%d];\nextern const uint8_t default_charge_anim[%d];\n\n"
         "#endif /* __DEFAULT_SPRITES_H__ */\n" % (len(boot), len(charge)))
     (src / "default_sprites.c").write_text(
+        "/* Neu fuer led-badge, Apache-2.0 wie die uebrige Firmware (siehe docs/firmware.md) */\n"
         "/* Erzeugt von tools/make_default_sprites.py, nicht von Hand aendern */\n"
         '#include "default_sprites.h"\n\n' + c_array("default_boot_anim", boot) + "\n"
         + c_array("default_charge_anim", charge))

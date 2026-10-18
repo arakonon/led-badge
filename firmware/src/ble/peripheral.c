@@ -1,3 +1,4 @@
+/* Geaendert fuer led-badge, Liste der Aenderungen: docs/firmware.md */
 #include "CH58xBLE_LIB.h"
 #include "setup.h"
 #include "../config.h"

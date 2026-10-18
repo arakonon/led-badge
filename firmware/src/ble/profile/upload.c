@@ -1,3 +1,4 @@
+/* Neu fuer led-badge, Apache-2.0 wie die uebrige Firmware (siehe docs/firmware.md) */
 /* Upload-Dienst fuer den Animationsspeicher (src/store.h), Gegenstueck:
  * tools/anim_upload.py. Ein Kennwert 0xF071 im Dienst 0xF070,
  * Writes mit oder ohne Antwort, Zahlen little endian:

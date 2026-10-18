@@ -1,3 +1,4 @@
+/* Geaendert fuer led-badge, Liste der Aenderungen: docs/firmware.md */
 #include <stdint.h>
 
 const uint8_t font5x7[][6] = { //Font 5x7

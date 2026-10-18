@@ -1,3 +1,4 @@
+# Geaendert fuer led-badge, Liste der Aenderungen: docs/firmware.md
 ######################################
 # target
 ######################################

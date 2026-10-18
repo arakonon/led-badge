@@ -1,3 +1,4 @@
+/* Neu fuer led-badge, Apache-2.0 wie die uebrige Firmware (siehe docs/firmware.md) */
 /* Machbarkeitstests: Animationen im freien Code-Flash statt im RAM.
  *
  * FTEST:   Schreibt FT_FRAMES erzeugte Frames (44 Spalten x uint16 = 88 B,

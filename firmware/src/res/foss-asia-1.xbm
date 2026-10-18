@@ -1,3 +1,4 @@
+/* Geaendert fuer led-badge, Liste der Aenderungen: docs/firmware.md */
 #define foss_asia_1_width 44
 #define foss_asia_1_height 22
 static const unsigned char foss_asia_1_bits[] = {

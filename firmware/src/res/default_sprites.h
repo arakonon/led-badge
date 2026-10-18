@@ -1,3 +1,4 @@
+/* Neu fuer led-badge, Apache-2.0 wie die uebrige Firmware (siehe docs/firmware.md) */
 /* Erzeugt von tools/make_default_sprites.py, nicht von Hand aendern */
 #ifndef __DEFAULT_SPRITES_H__
 #define __DEFAULT_SPRITES_H__

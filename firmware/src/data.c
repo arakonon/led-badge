@@ -1,3 +1,4 @@
+/* Geaendert fuer led-badge, Liste der Aenderungen: docs/firmware.md */
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>

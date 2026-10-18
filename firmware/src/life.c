@@ -1,3 +1,4 @@
+/* Neu fuer led-badge, Apache-2.0 wie die uebrige Firmware (siehe docs/firmware.md) */
 /* Conways Game of Life zum Zuschauen (GAMES -> LIFE).
  * Spielfeld 44x11, die Raender sind verbunden (Torus). Startet mit einem
  * Zufallsmuster. Bleibt es stehen oder wiederholt es sich, faellt nach ca. 1 s

@@ -3,6 +3,9 @@
 Nutzer spricht Deutsch. Commits ohne Claude als Co-Author. Committen/pushen nur auf Wunsch.
 Technik, Patch-Liste und Erkenntnisse zur Firmware: `docs/firmware.md` (bei Firmware-Änderungen dort nachtragen,
 neue Patches fortlaufend nummerieren). Bedienung: `README.md`.
+Wird eine weitere upstream-Datei in `firmware/` geändert, bekommt sie in Zeile 1 den Hinweis
+`/* Geaendert fuer led-badge, Liste der Aenderungen: docs/firmware.md */` (Apache-2.0 §4b, Zeilenenden erhalten),
+neue Dateien `/* Neu fuer led-badge, Apache-2.0 wie die uebrige Firmware (siehe docs/firmware.md) */`.
 
 ## Stand (18.10.2026)
 

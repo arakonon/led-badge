@@ -1,3 +1,4 @@
+/* Geaendert fuer led-badge, Liste der Aenderungen: docs/firmware.md */
 /**
  * TODO: needs constraints checking as some of the config fields may have
  * invalid values which will make the badge broke.

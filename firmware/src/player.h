@@ -1,3 +1,4 @@
+/* Neu fuer led-badge, Apache-2.0 wie die uebrige Firmware (siehe docs/firmware.md) */
 #ifndef __PLAYER_H__
 #define __PLAYER_H__
 

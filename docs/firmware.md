@@ -43,11 +43,11 @@ tools/flash_firmware.sh [datei.bin]   # wartet 5 min auf den Bootloader, dann co
 Bootloader starten: **KEY2 ca. 3 s halten**, bis ein einzelnes Pixel leuchtet (das Badge muss am USB hängen).
 Das Skript zeigt die USB-IDs an; `21984` (= `4348:55e0`) ist der Bootloader.
 
-Wenn die Firmware hängt und KEY2 nicht mehr reagiert: Gehäuse öffnen, **KEY2 halten und C3 kurz mit einer
-Pinzette überbrücken** (C3 = kleines Bauteil zwischen IC1 und RESET-Taster, siehe Foto). Der RESET-Taster allein
-startet nur die Firmware neu, den Bootloader gibt es nur nach einem echten Power-on (upstream #65).
-
-![C3 auf der Platine (Foto aus dem upstream-Projekt)](img/c3_bootloader.jpg)
+Erstes Flashen (Original-Firmware) oder Firmware hängt: **C3-Trick**, Anleitung mit Foto in der
+[README](../README.md#erstes-flashen-der-c3-trick). Hintergrund: Der ROM-Bootloader prüft den Boot-Pin KEY2
+(PB22) nur nach einem echten Power-on. Der RESET-Taster löst nur einen Soft-Reset aus (upstream #65), und der
+Akku ist fest verlötet. Das Überbrücken von C3 erzwingt den Neustart. Ab Patch 11 springt KEY2 lang per
+Software sauber in den Bootloader.
 
 EEPROM (DataFlash, 32 KB) nur lesen: `tools/dump_eeprom.sh`. Layout: 0x0000 „wang“-Header und Bitmaps des alten
 Wegs, Config am Ende (0x7ED7–0x7FFE, 296 B).
@@ -85,6 +85,9 @@ löscht Block 0 des Animationsspeichers.
 ## Eigene Patches gegenüber upstream
 
 Unterschiede zu upstream lassen sich mit einem Klon von upstream (`git checkout b2137f0`) und `diff -r` ansehen.
+Jede geänderte upstream-Datei trägt in der ersten Zeile den Hinweis „Geaendert fuer led-badge“ (Apache-2.0 §4b),
+neue Dateien „Neu fuer led-badge“. Auch die eigenen Änderungen und neuen Dateien in `firmware/` stehen unter
+Apache-2.0. Wer eine weitere upstream-Datei ändert, ergänzt dort dieselbe Zeile.
 
 1. `CH58x_common.h`: `__INTERRUPT` = `interrupt("machine")` statt `"WCH-Interrupt-fast"` (GCC 15 kennt das nicht
    und verwirft das Attribut sonst stillschweigend)
