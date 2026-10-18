@@ -79,7 +79,8 @@ Das geht im Menü und auch aus der Absturzanzeige.
 
 Menü: **ANIMATION** (zeigt den Speicherinhalt; KEY1 kurz = Pause, KEY2 kurz = Eintrag festhalten bzw.
 nächster), **BT-PAIRING** (Empfang per Bluetooth), **CLOCK MODE** (Uhr), **GAMES** (Life, Snake, Flappy, Pong), **SETTINGS**
-(Helligkeit in 6 Stufen; Security: Uploads nur mit der angezeigten 4-stelligen PIN), **OFF**.
+(Helligkeit in 6 Stufen; Security: Uploads nur mit der angezeigten 4-stelligen PIN; Source: Link zum
+Quellcode als Lauftext), **OFF**.
 
 ## Inhalte senden
 

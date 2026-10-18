@@ -137,6 +137,8 @@ Apache-2.0. Wer eine weitere upstream-Datei ändert, ergänzt dort dieselbe Zeil
 33. Eigenes Start- und Ladebild (`store.c/.h`: drei Bereiche, Upload-Ziel-Byte, Befehl 04 = zurücksetzen)
 34. Eingebaute Standardbilder (Crewmate) statt FOSSASIA-Logo (`src/res/default_sprites.c/.h`)
 35. `main.c`: LIFE steht unter GAMES an erster Stelle
+36. `main.c`: SETTINGS → SOURCE zeigt den Repo-Link als Lauftext (`SOURCE_URL`, per `-DSOURCE_URL='"..."'`
+    änderbar). `fb_putchar()` schneidet links ab
 
 ## Erkenntnisse
 

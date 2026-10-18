@@ -77,6 +77,7 @@ static const char *menu_labels[] = {
 #define CLOCK_TICK          (1 << 5)
 #define STOPWATCH_TICK  	(1 << 6)
 #define BLE_OFF_DONE 		(1 << 7)
+#define SOURCE_TICK         (1 << 8)
 
 typedef enum {
     SW_STOPPED,
@@ -106,6 +107,7 @@ static void enter_games_submenu(void);
 static void enter_security_submenu();
 static void enter_settings_submenu();
 static void bt_pairing_bypass();
+static void source_step();
 
 void play_splash(xbm_t *xbm, int col, int row, int spT)
 {
@@ -158,6 +160,11 @@ static uint16_t common_tasks(tmosTaskID task_id, uint16_t events)
 		sw_centiseconds++;
 		disp_stopwatch();
 		return events ^ STOPWATCH_TICK;
+	}
+
+	if (events & SOURCE_TICK) {
+		source_step();
+		return events ^ SOURCE_TICK;
 	}
 
 	if (events & BLE_OFF_DONE) {
@@ -226,6 +233,7 @@ static void stop_all_animation()
 	player_stop();
 	tmos_stop_task(common_taskid, UPLOAD_TICK);
 	tmos_stop_task(common_taskid, BLE_NEXT_STEP);
+	tmos_stop_task(common_taskid, SOURCE_TICK);
 	memset(fb, 0, sizeof(fb));
 }
 
@@ -279,6 +287,7 @@ static void disp_bat_stt(int bat_percent, int col, int row)
 static void fb_putchar(char c, int col, int row)
 {
 	for (int i=0; i < 6; i++) {
+		if (col + i < 0) continue;
 		if (col + i >= LED_COLS) break;
 		fb[col + i] = (fb[col + i] & ~(0x7f << row))
 				| (font5x7[c - ' '][i] << row);
@@ -586,15 +595,56 @@ static void security_submenu_select()
     enter_settings_submenu();
 }
 
-/* SETTINGS: 0 = Helligkeit, 1 = Security (PIN fuer Bluetooth-Uploads) */
+/* SETTINGS: 0 = Helligkeit, 1 = Security (PIN fuer Bluetooth-Uploads),
+ * 2 = Link zum Quellcode */
+#define SETTINGS_COUNT 3
 static int settings_sel = 0;
 
 static void disp_settings_submenu()
 {
+    static const char *labels[] = { "BRIGHTNESS", "SECURITY", "SOURCE" };
+    int item0 = settings_sel / 2 * 2;
+
     memset(fb, 0, sizeof(fb));
-    fb_putchar_small('>', 0, settings_sel ? 6 : 0);
-    fb_puts_small("BRIGHTNESS", 10, 4, 0);
-    fb_puts_small("SECURITY", 8, 4, 6);
+    fb_putchar_small('>', 0, settings_sel == item0 ? 0 : 6);
+    fb_puts_small((char *)labels[item0], strlen(labels[item0]), 4, 0);
+    if (item0 + 1 < SETTINGS_COUNT)
+        fb_puts_small((char *)labels[item0 + 1],
+                      strlen(labels[item0 + 1]), 4, 6);
+}
+
+/* SOURCE: Link zum Repo als Lauftext, KEY2 lang (KEY4) zurueck */
+#ifndef SOURCE_URL
+#define SOURCE_URL "github.com/arakonon/led-badge"
+#endif
+static int source_pos;
+
+static void source_step()
+{
+    static const char url[] = SOURCE_URL;
+    int width = (sizeof(url) - 1) * 6;
+
+    memset(fb, 0, sizeof(fb));
+    for (int k = 0; url[k]; k++)
+        fb_putchar(url[k], LED_COLS - source_pos + k * 6, 2);
+    if (++source_pos > LED_COLS + width)
+        source_pos = 0;
+}
+
+static void enter_source()
+{
+    btn_onOnePress(KEY_UP, NULL);
+    btn_onOnePress(KEY_DOWN, NULL);
+#if HW_KEY_COUNT == 4
+    auxbtn_onOnePress(KEY3, NULL);
+    auxbtn_onOnePress(KEY4, enter_settings_submenu);
+#else
+    btn_onLongPress(KEY1, NULL);
+    btn_onLongPress(KEY2, enter_settings_submenu);
+#endif
+    source_pos = 0;
+    source_step();
+    tmos_start_reload_task(common_taskid, SOURCE_TICK, 40000 / 625);
 }
 
 /* Helligkeit: badge_cfg.led_brightness 0..3 = 25..100 % Leuchtdauer (wie
@@ -673,14 +723,16 @@ static void settings_select()
 {
     if (settings_sel == 0)
         enter_brightness();
-    else
+    else if (settings_sel == 1)
         enter_security_submenu();
+    else
+        enter_source();
 }
 
 static void enter_settings_submenu()
 {
     stop_all_animation();
-    nav_bind(&settings_sel, 2, disp_settings_submenu);
+    nav_bind(&settings_sel, SETTINGS_COUNT, disp_settings_submenu);
 #if HW_KEY_COUNT == 4
     auxbtn_onOnePress(KEY3, settings_select);
     auxbtn_onOnePress(KEY4, return_to_menu);
