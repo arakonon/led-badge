@@ -1,19 +1,22 @@
 # Handoff: Open-Source-Firmware auf dem LED-Badge
 
-Stand: 18.10.2026, ca. 00:15. Für einen neuen Chat: diese Datei lesen, bei Bedarf auch `~/led-badge/README.md`.
-Nutzer spricht Deutsch. Commits ohne Claude als Co-Author (globale CLAUDE.md). `~/led-badge` ist seit 17.10. ein
+Stand: 18.10.2026, ca. 00:30. Für einen neuen Chat: diese Datei lesen, bei Bedarf auch `~/led-badge/README.md`.
+Nutzer spricht Deutsch. Commits ohne Claude als Co-Author (globale CLAUDE.md), committen/pushen nur, wenn der Nutzer
+darum bittet. `~/led-badge` ist seit 17.10. ein
 Git-Repo, **privat auf GitHub: https://github.com/arakonon/led-badge** (Branch `main`). Es versioniert auch die Dateien
 in `firmware/` als normale Dateien. `firmware/.git` (Upstream-Verlauf) bleibt trotzdem erhalten und wird vom äußeren
 Repo ignoriert. Toolchain, wchisp, `.venv`, `upstream/` und Builds stehen in `.gitignore`.
 `~/led-badge/firmware` ist zusätzlich ein Git-Klon von upstream mit lokalen, nicht committeten Änderungen (`git diff`; die neuen
-Dateien `src/anim.c/.h` und `src/flashtest.c/.h` sind untracked, also nur in `git status` sichtbar).
+Dateien `src/anim.c/.h`, `flashtest.c/.h`, `store.c/.h`, `player.c/.h`, `legacyconv.c/.h`, `heap.c` und
+`ble/profile/upload.c` sind dort untracked, also nur in `git status` sichtbar). Im äußeren Repo ist alles committet.
 
 ## Aktueller Stand
 - Die **Open-Source-Firmware** [fossasia/badgemagic-firmware](https://github.com/fossasia/badgemagic-firmware) läuft auf
   dem Badge. Die **OEM-Firmware ist weg**, ein Backup war wegen des Leseschutzes nicht möglich (Nutzer hat zugestimmt)
 - Auf dem Badge (seit 18.10., 00:00): `~/led-badge/firmware/build/b1144c/badgemagic-ch582.bin` = **Standard-Build ohne
-  FLASHTEST** (master `b2137f0` + Patches 1–16 und 20–29, s. u.). Rückmeldung zu den neuen Stufen 12 %/5 % steht aus. Im Speicher zuletzt: „Alter Weg mit PIN ♥“.
-  **SECURITY ist am Badge gerade AN** (zum Testen eingeschaltet, Nutzer entscheidet, ob es so bleibt)
+  FLASHTEST** (master `b2137f0` + Patches 1–16 und 20–29, s. u.). Rückmeldung zu den neuen Stufen 12 %/5 % steht aus.
+  Im Speicher: Testinhalte. **SECURITY ist am Badge AN** (zum Testen eingeschaltet, Nutzer: „egal“, bleibt so).
+  Uploads brauchen deshalb die PIN, die das Badge nach BT-PAIRING zeigt
 - Menüpunkt **SETTINGS** (ersetzt SECURITY im Hauptmenü): BRIGHTNESS (live, gespeichert) und SECURITY. Am Badge
   getestet: Helligkeit bleibt nach OFF/Ein erhalten, PIN-Schutz für beide Upload-Wege, falsche PIN wird abgelehnt
 - Badge Studio: Quellen **Video / Text / Zeichnen**, nur noch Open-Source-Firmware (Hersteller-Umschalter entfernt),
@@ -28,11 +31,11 @@ Dateien `src/anim.c/.h` und `src/flashtest.c/.h` sind untracked, also nur in `gi
   - ANIMATION spielt nur noch aus dem Flash (`src/player.c`), KEY1 kurz = Pause, KEY2 kurz = festhalten/nächster
   - Alter Weg (Hersteller-App, `badge --ble`): der Badge wandelt nach dem Empfang ins neue Format um
     (`src/legacyconv.c`, alle 9 Effekte plus Blinken/Lauflicht, bildgenau gegen die alten Effekt-Funktionen getestet)
-  - Speicher übersteht Aus/Ein, Bootloader und **Firmware-Updates** (am Badge geprüft, 22:28)
+  - Speicher übersteht Aus/Ein, Bootloader und **Firmware-Updates** (am Badge geprüft, 17.10., 22:28)
   - Anzeige beim Empfang: „RX xx %“, beim Umwandeln „SAVE xx %“, beim Prüfen „CHECK“, danach „SAVED / BT OFF“
   - FTEST/BLETEST/ANIM sind aus dem Menü (nur noch mit `-DFLASHTEST=1`, **überschreiben dann den Speicher**)
 - Mac-Seite fertig: `tools/anim_upload.py`, `badge --anim`, `video.py` (nur noch Open Source, `--os` wird still
-  akzeptiert), Badge Studio ( Echtzeit / Jedes N-te / Zeitraffer, Größe exakt im Browser berechnet). Alles am Badge getestet
+  akzeptiert), Badge Studio (Echtzeit / Jedes N-te / Zeitraffer, Größe exakt im Browser berechnet). Alles am Badge getestet
 - **USB geht im Normalbetrieb nicht** (Upstream-Bug #152, auch mit den offiziellen Builds; der Badge taucht gar nicht
   am USB auf). Der Bootloader per USB funktioniert (KEY2 lang, am 17.10. mehrfach per USB-Log belegt)
 - Geprüft und verworfen (17.10., 23:40): LED-Interrupt komplett im RAM (Flackern beim Flash-Schreiben blieb, die
@@ -43,7 +46,9 @@ Dateien `src/anim.c/.h` und `src/flashtest.c/.h` sind untracked, also nur in `gi
 1. USB-Problem #152: bräuchte einen USB-UART-Adapter an TX/RX (921600 Baud), ohne Adapter nicht sinnvoll
 2. Erledigt 18.10.: SECURITY + PIN für alle Wege (Studio-Feld „PIN“, `--pin` bei `badge --ble`, `--anim`, `anim_upload`)
 3. Möglich: Diagnosefelder `step_max`/`rx_done` im Status wieder entfernen (schaden nicht)
-4. Alles committet und gepusht (18.10.2026, `da7ac33`)
+4. Rückmeldung des Nutzers zu den dunkleren Helligkeitsstufen (5 %/12 %) abwarten, ggf. Werte in `main.c` anpassen
+   (`mDelayuS(b == 4 ? 40 : 15)` im TMR0-ISR)
+5. Alles committet und gepusht (18.10.2026, `da7ac33`)
 
 ## Ergebnisse Umbau (17.10.2026, am Badge gemessen)
 - **Verbindungsabbruch beim alten BLE-Upload** hatte drei Ursachen, alle behoben: (a) `legacy_ble_rx()` stellte beim
@@ -88,8 +93,8 @@ Dateien `src/anim.c/.h` und `src/flashtest.c/.h` sind untracked, also nur in `gi
   704-B-Paket, ca. 78 KB/s), **Verify OK**, Rückgabecodes 0, kein Entsperren nötig (U0). Firmware-Ende 0x2CFD0
 - Während Löschen/Schreiben flackert die Anzeige deutlich (CPU steht bis 17 ms). Für den Nutzer okay
 - Wiedergabe aus dem Speicherabbild bei 10/25/50/100 FPS sauber, zählt bis 2500
-- wchisp löscht beim Firmware-Flashen nur die nötigen Sektoren (181 × 1 KB). Ein Animationsbereich ab 0x30000 dürfte
-  Firmware-Updates also überstehen (noch nicht geprüft)
+- wchisp löscht beim Firmware-Flashen nur die nötigen Sektoren (181 × 1 KB). Ein Animationsbereich ab 0x30000 übersteht
+  Firmware-Updates also (später am Badge geprüft)
 - Kapazität 0x30000–0x6FFFF = 256 KB: mit 88 B/Frame ca. 2970, gepackt (60,5 B) ca. 4300 Frames. Für Bad Apple
   (ca. 5000+ Frames) braucht es Kompression. Engpass ist jetzt der BLE-Upload (Durchsatz noch unbekannt)
 
@@ -115,9 +120,9 @@ Dateien `src/anim.c/.h` und `src/flashtest.c/.h` sind untracked, also nur in `gi
   `tools/ble_bulktest.py --fast --file anim/badapple_stretch.anim` (am Badge GAMES → BLETEST)
 - C-Decoder auf dem Mac gegen den Python-Decoder geprüft (identisch, inkl. Neustart am Ende):
   `clang -I firmware/src <test>.c firmware/src/anim.c`
-- Übersteht Aus/Ein und den Bootloader (Nutzer). Firmware-Update noch nicht geprüft
-- Offen: Ein Upload brach einmal mittendrin mit „disconnected“ ab, der nächste lief sauber. Der echte Upload braucht
-  Fortsetzen nach Abbruch
+- Übersteht Aus/Ein, den Bootloader und Firmware-Updates (am Badge geprüft)
+- Ein Upload brach einmal mittendrin mit „disconnected“ ab. Gelöst durch Fortsetzen nach Abbruch im Upload-Dienst
+  (Patch 21, `tools/anim_upload.py`)
 
 ## Arbeitsablauf
 - **Bauen:**
@@ -142,6 +147,8 @@ Dateien `src/anim.c/.h` und `src/flashtest.c/.h` sind untracked, also nur in `gi
   das Skript beendet es dann selbst. Läuft es ohne Bootloader in den Timeout, nicht von selbst neu starten, sondern
   warten, bis der Nutzer „bereit“ sagt (zweimal passiert, weil er nicht am Badge war). Vor dem Flashen jeder neuen Variante kurz Bescheid geben; ein OK für weitere
   Flashes der eigenen Builds liegt grundsätzlich vor
+- **Badge Studio testen:** `.venv/bin/python gui.py --no-browser` (Port 8765), im Browser `http://localhost:8765/`.
+  `legacy/gui.py` kennt kein `--help`, startet also sofort (Port 8766) und öffnet den Browser
 - **EEPROM (DataFlash) nur lesen:** `~/led-badge/tools/isp_eeprom_dump.sh`. Layout: 0x0000 „wang“-Header (64 B) und
   Bitmaps, Config am Ende (0x7ED7–0x7FFE, 296 B), Highscore 0x7FF8 (ab Patch 16 nicht mehr benutzt)
 - **Absturzanzeige:** Bei einem HardFault zeigt der Badge `C`=mcause und `P`=mepc an, KEY1 schaltet auf `T`=mtval und
@@ -192,11 +199,11 @@ Dateien `src/anim.c/.h` und `src/flashtest.c/.h` sind untracked, also nur in `gi
     Getestet: kein Flackern, Bitmaps normal
 
 16. `game.c`, `data.c/.h`: Highscore wird nicht mehr im DataFlash gespeichert, nur noch im RAM bis zum Ausschalten
-    (Nutzerwunsch). Grund: Das Löschen bei 0x7FF8 traf die 256-B-Seite mit dem Config-Ende. Gebaut am 17.10., **noch nicht geflasht**
+    (Nutzerwunsch). Grund: Das Löschen bei 0x7FF8 traf die 256-B-Seite mit dem Config-Ende. Seit 17.10. auf dem Badge
 
 17. `flashtest.c/.h` + `main.c` (GAMES → FTEST, nur mit `-DFLASHTEST=1`): Machbarkeitstest Animationen im Code-Flash.
     Löscht 0x30000–0x65FFF, schreibt 2500 Frames à 88 B (fb-Format), prüft sie und spielt sie direkt aus dem Flash ab
-    (10/25/50/100 FPS). Soll vorerst im Menü bleiben (Nutzerwunsch). Build-Verzeichnis `build/b1144c-ft`
+    (10/25/50/100 FPS). Nur noch im Test-Build (`-DFLASHTEST=1`, `build/b1144c-ft`), überschreibt den Animationsspeicher
 
 18. `flashtest.c`, `ble/setup.c/.h`, `ble/peripheral.c` + `main.c` (GAMES → BLETEST, nur mit `-DFLASHTEST=1`):
     BLE-Durchsatztest. Eigener Dienst 0xF060/Kennwert 0xF061 (Protokoll im Kopf von `flashtest.c`), schreibt beim
@@ -226,7 +233,7 @@ Dateien `src/anim.c/.h` und `src/flashtest.c/.h` sind untracked, also nur in `gi
 26. `heap.c` (neu): `_sbrk` mit Grenze. `bmlist.c`: Leck behoben (`bm_free`). `ble/setup.c`: BLE-Puffer 251 B × 10,
     8 KB immer (vorher nur FLASHTEST). `Link.ld`: `ASSERT` Firmware < 0x30000
 27. `main.c`: Uhr per Versatz (`clock_set_time`), RTC bleibt unangetastet
-28. `main.c`: Menüpunkt SETTINGS (BRIGHTNESS 4 Stufen = `badge_cfg.led_brightness` 0..3, SECURITY als Unterpunkt).
+28. `main.c`: Menüpunkt SETTINGS (BRIGHTNESS = `badge_cfg.led_brightness`, erst 4 Stufen, seit Patch 29 sechs, SECURITY als Unterpunkt).
     `config.c`: `cfg_writeflash()` löscht die DataFlash-Seiten 0x7E00–0x7FFF vor dem Schreiben (upstream schrieb ohne
     Löschen, Einstellungen gingen dadurch vermutlich verloren). Nach dem Fix bleibt die Helligkeit erhalten (getestet)
 29. `main.c`: BRIGHTNESS mit 6 Stufen 5/12/25/50/75/100 %. Werte 0..3 wie upstream (Leuchtdauer 4/3/2/1 von 4 Ticks à
