@@ -22,6 +22,7 @@
 #include "player.h"
 #include "store.h"
 #include "anim.h"
+#include "res/default_sprites.h"
 
 #include "power.h"
 #include "data.h"
@@ -853,12 +854,20 @@ static int charging_wait_key(int ms)
 
 #define CHARGE_SPRITE_COL 16  // eigenes Ladebild: Spalten 16-43, links der Akku
 
-static void disp_charging()
+// Eigenes Bild aus dem Speicher, sonst das eingebaute (tools/make_default_sprites.py)
+static int open_sprite(anim_t *a, int target, const uint8_t *def, uint32_t def_len)
 {
-	static anim_t a; // eigenes Ladebild (STORE_CHARGE), sonst FOSSASIA-Logo
 	const uint8_t *data;
 	uint32_t len;
-	int own = !store_sprite(STORE_CHARGE, &data, &len) && !anim_open(&a, data, len);
+	if (!store_sprite(target, &data, &len) && !anim_open(a, data, len))
+		return 0;
+	return anim_open(a, def, def_len);
+}
+
+static void disp_charging()
+{
+	static anim_t a; // Ladebild, FOSSASIA-Logo nur noch, wenn es nicht lesbar ist
+	int own = !open_sprite(&a, STORE_CHARGE, default_charge_anim, sizeof(default_charge_anim));
 	uint32_t ms = 0, next_bat = 0, next_frame_us = 0;
 	int blink = 0;
 
@@ -895,15 +904,13 @@ static void disp_charging()
 	}
 }
 
-/* Eigenes Startbild (STORE_BOOT) einmal abspielen, Tastendruck bricht ab.
+/* Startbild (eigenes oder eingebautes) einmal abspielen, Tastendruck bricht ab.
  * Eine beim Aufwecken noch gedrueckte Taste zaehlt erst nach dem Loslassen.
- * 0 = keins vorhanden, dann laeuft das Standard-Startbild */
+ * 0 = nicht lesbar, dann laeuft das alte Startbild aus der Config */
 static int play_boot_sprite()
 {
 	static anim_t a;
-	const uint8_t *data;
-	uint32_t len;
-	if (store_sprite(STORE_BOOT, &data, &len) || anim_open(&a, data, len))
+	if (open_sprite(&a, STORE_BOOT, default_boot_anim, sizeof(default_boot_anim)))
 		return 0;
 
 	int armed = 0;

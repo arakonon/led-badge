@@ -38,6 +38,7 @@ Hersteller-Firmware liegen in `legacy/`.
 | `firmware/` | Open-Source-Firmware mit eigenen Patches (siehe unten und `HANDOFF_FIRMWARE.md`) |
 | `tools/anim_upload.py` | Animationen in den Speicher der Open-Source-Firmware laden (BLE, mit Fortsetzen) |
 | `tools/anim_codec.py` | Video → `.anim` (Format „ANIM v1“) |
+| `tools/make_default_sprites.py` | eingebautes Start-/Ladebild der Firmware (Crewmate) → `firmware/src/res/default_sprites.c` |
 | `tools/hosttest/` | Tests für Encoder und Animationsspeicher auf dem Mac |
 | `anim/` | fertige `.anim`-Dateien (Bad Apple, Testball) |
 | `upstream/` | fossasia/led-name-badge-ls32 (Schrift, Icons) |

@@ -96,6 +96,7 @@ src/game.c \
 src/flappy.c \
 src/pong.c \
 src/life.c \
+src/res/default_sprites.c \
 src/flashtest.c \
 src/anim.c \
 src/store.c \

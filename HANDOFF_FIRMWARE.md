@@ -13,8 +13,8 @@ Dateien `src/anim.c/.h`, `flashtest.c/.h`, `store.c/.h`, `player.c/.h`, `legacyc
 ## Aktueller Stand
 - Die **Open-Source-Firmware** [fossasia/badgemagic-firmware](https://github.com/fossasia/badgemagic-firmware) läuft auf
   dem Badge. Die **OEM-Firmware ist weg**, ein Backup war wegen des Leseschutzes nicht möglich (Nutzer hat zugestimmt)
-- Auf dem Badge (seit 18.10., 12:31): `~/led-badge/firmware/build/b1144c/badgemagic-ch582.bin` = **Standard-Build ohne
-  FLASHTEST** (master `b2137f0` + Patches 1–16 und 20–33, s. u.). Helligkeitsstufen 5 %/12 % passen (Nutzer).
+- Auf dem Badge (seit 18.10., 12:44): `~/led-badge/firmware/build/b1144c/badgemagic-ch582.bin` = **Standard-Build ohne
+  FLASHTEST** (master `b2137f0` + Patches 1–16 und 20–34, s. u.). Eigenes Startbild am Badge getestet (läuft). Helligkeitsstufen 5 %/12 % passen (Nutzer).
   Im Speicher: Testinhalte.
   **SECURITY ist am Badge wieder AUS**
 - Menüpunkt **SETTINGS** (ersetzt SECURITY im Hauptmenü): BRIGHTNESS (live, gespeichert) und SECURITY. Am Badge
@@ -44,12 +44,12 @@ Dateien `src/anim.c/.h`, `flashtest.c/.h`, `store.c/.h`, `player.c/.h`, `legacyc
 
 ## Nächste Schritte
 1. Wunschliste des Nutzers (18.10.) ist umgesetzt: Tasten tauschen, Game of Life, Bilder im Studio, eigenes Start-
-   und Ladebild (Patch 33). **Am Badge noch nicht getestet:** Upload mit Ziel Start-/Ladebild, Anzeige beider,
-   „Standard wiederherstellen“, Senden eines Bildes aus dem Studio, LIFE mit 200 ms
+   und Ladebild (Patch 33), Crewmate als Standard (Patch 34). Eigenes Startbild und die eingebauten Standardbilder
+   am Badge bestätigt (Nutzer: „passt“)
 2. Achtung: Start-/Ladebild nie an eine Firmware vor Patch 33 senden. Die kennt das Ziel-Byte nicht und löscht beim
    Beginn Block 0 des Animationsspeichers (`anim_upload` bricht danach ab, weil `target` im Status fehlt)
 3. USB-Problem #152: bräuchte einen USB-UART-Adapter, den der Nutzer nicht hat. Nicht weiter verfolgen
-4. Alles committet und gepusht (18.10.2026, nach `1852d6b`: Patches 30–33, Studio-Bilder und -Ziele)
+4. Alles committet und gepusht (18.10.2026: Patches 30–34, Studio-Bilder und -Ziele)
 
 ## Ergebnisse Umbau (17.10.2026, am Badge gemessen)
 - **Verbindungsabbruch beim alten BLE-Upload** hatte drei Ursachen, alle behoben: (a) `legacy_ble_rx()` stellte beim
@@ -263,6 +263,13 @@ Dateien `src/anim.c/.h`, `flashtest.c/.h`, `store.c/.h`, `player.c/.h`, `legacyc
     erst nach dem Loslassen) statt `play_splash`; `disp_charging()` spielt das Ladebild in Spalten 16–43 neben der
     blinkenden Akkuanzeige (10-ms-Takt). Host-Test `--sprite` in `run_store_sim.sh`
     (Nutzerentscheidung: Akku links + Bild, Startbild einmal durch)
+34. Eingebaute Standardbilder statt FOSSASIA (`src/res/default_sprites.c/.h`, erzeugt von
+    `tools/make_default_sprites.py`, Vorschau `vorschau/default_sprites.gif`): Ladebild = Crewmate aus
+    `~/Downloads/among-us-1353471071.gif` in der Studio-Umrechnung des Nutzers (Ganz, Schwelle 50 %, invertiert,
+    11×11, 4 × 100 ms) mittig in Spalten 16–43; Startbild = derselbe Crewmate hüpft einmal von links nach rechts
+    (56 Bilder à 30 ms). Eigene Bilder im Speicher haben Vorrang (`open_sprite()` in `main.c`). Das alte
+    Config-Startbild (`play_splash`, per ngctrl setzbar) läuft nur noch, wenn das Startbild nicht lesbar ist,
+    das FOSSASIA-Ladelogo ebenso
 
 **Wichtig:** Die Firmware läuft im RISC-V-**User-Modus** (Startup setzt MPP nicht). Privilegierte CSRs wie `mstatus` sind
 dort verboten (illegal instruction). Interrupts deshalb über `PFIC->IRER` abschalten
