@@ -9,12 +9,10 @@ neue Dateien `/* Neu fuer led-badge, Apache-2.0 wie die uebrige Firmware (siehe 
 
 ## Stand (18.10.2026)
 
-- Zwei Badges: Platine `B1144C_260404` (KEY1 gegen GND) und `B1144C_250901` (KEY1 gegen VCC). Auf beiden
-  `firmware/build/b1144c/badgemagic-ch582.bin` (Standard-Build, ohne FLASHTEST), am Badge bestätigt inkl. KEYS
-  und vieler Aus/An-Runden. Patches 1–42 (identisch mit `release/badgemagic-b1144c.bin`) bisher nur auf dem
-  zuletzt angesteckten Badge, am Badge bestätigt (Auswahl unter ANIMATION, Lauftext, Senden der Liste aus
-  Badge Studio, nach der Badge Magic App direkt wieder Badge Studio); das andere hat noch 1–38. Im Speicher
-  eine Liste aus Badge Studio (u. a. Bad Apple)
+- Vier Badges: drei mit Platine `B1144C_260404` (KEY1 gegen GND; LEDs weiß, blau, rot), eines mit
+  `B1144C_250901` (KEY1 gegen VCC; LEDs grün). Alle vier haben Patches 1–42 (Standard-Build, identisch mit `release/badgemagic-b1144c.bin`, laut
+  Nutzer). Am Badge bestätigt: KEYS und viele Aus/An-Runden (bis Patch 39), Auswahl unter ANIMATION, Senden
+  der Liste aus Badge Studio und Badge Studio direkt nach der Badge Magic App (Patches 41/42, an einem Badge)
 - Paket-Version 2 (Namen) können erst Firmwares ab Patch 41, alle Werkzeuge schreiben nur noch Version 2
   (vom Nutzer so gewollt, keine Versionsprüfung in Badge Studio)
 - Offen/bewusst nicht weiter verfolgt: USB im Normalbetrieb (#152, bräuchte einen USB-UART-Adapter)
