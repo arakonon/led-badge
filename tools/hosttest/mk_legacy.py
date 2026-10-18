@@ -2,7 +2,7 @@
 """Erzeugt DataFlash-Abbilder im alten Format (wie badge.py sendet) fuer store_sim."""
 import sys
 from pathlib import Path
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "app"))
 from badge import build, text  # noqa: E402
 
 out = Path(sys.argv[1])

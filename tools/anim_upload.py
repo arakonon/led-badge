@@ -6,7 +6,7 @@ im ANIMATION-Modus nacheinander (KEY2 kurz = eine festhalten / nächste). Jeder 
 den ganzen Inhalt. Bricht die Verbindung ab, einfach denselben Befehl noch mal starten:
 der Upload läuft dort weiter, wo er aufgehört hat.
 
-    .venv/bin/python tools/anim_upload.py anim/badapple_stretch.anim
+    .venv/bin/python tools/anim_upload.py examples/anim/badapple_stretch.anim
     .venv/bin/python tools/anim_upload.py clip.mp4 zweites.anim:3
     .venv/bin/python tools/anim_upload.py clip.mp4 --fit crop --every 2
     .venv/bin/python tools/anim_upload.py a.anim b.anim --bundle-out paket.bndl

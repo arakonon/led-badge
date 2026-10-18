@@ -23,7 +23,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from PIL import Image
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # badge.py, pong.py
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "app"))  # badge.py
 from badge import MAX_MESSAGES, SPEED_TICKS, TICK_S, Badge, BleBadge
 from pong import FRAME_W, FRAMES_PER_MSG, MAX_FRAMES, messages
 

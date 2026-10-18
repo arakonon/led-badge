@@ -106,12 +106,12 @@ Animationsspeicher. Bricht er ab, einfach noch mal senden: Er setzt fort.
 ### Kommandozeile
 
 ```sh
-.venv/bin/python video.py clip.mp4                     # Video in Originalgeschwindigkeit
-.venv/bin/python video.py clip.mp4 --start 1:05 -t 20  # Ausschnitt
-.venv/bin/python video.py clip.mp4 --every 4 --timelapse --fit stretch
-.venv/bin/python video.py clip.mp4 --preview           # nur Vorschau → video_preview.gif
+.venv/bin/python app/video.py clip.mp4                     # Video in Originalgeschwindigkeit
+.venv/bin/python app/video.py clip.mp4 --start 1:05 -t 20  # Ausschnitt
+.venv/bin/python app/video.py clip.mp4 --every 4 --timelapse --fit stretch
+.venv/bin/python app/video.py clip.mp4 --preview           # nur Vorschau → video_preview.gif
 
-./badge --anim anim/badapple_stretch.anim clip.mp4:3   # mehrere Einträge, :3 = 3× abspielen
+./badge --anim examples/anim/badapple_stretch.anim clip.mp4:3   # mehrere Einträge, :3 = 3× abspielen
 ./badge --ble ":heart: Hallo" -m 4                     # Text (Modi 0–8 wie in der App, -s Tempo 1–8)
 
 .venv/bin/python tools/anim_upload.py logo.gif --target boot   # eigenes Startbild (--target charge = Ladebild)
@@ -150,23 +150,22 @@ Rückmeldungen, ob es klappt, sind willkommen.
 
 | Pfad | Inhalt |
 |---|---|
-| `gui.py`, `gui/`, `studio`, `Badge Studio.command` | Badge Studio (Server + Weboberfläche) |
-| `video.py` | Video/GIF → Animationsspeicher |
-| `badge.py`, `badge` | Texte per Bluetooth (alter Weg), Python-API, Weiterleitung `--anim` |
+| `studio`, `Badge Studio.command`, `badge` | Start von Badge Studio bzw. der Kommandozeile |
+| `app/gui.py`, `app/gui/` | Badge Studio (Server + Weboberfläche) |
+| `app/video.py` | Video/GIF → Animationsspeicher |
+| `app/badge.py` | Texte per Bluetooth (alter Weg), Python-API, Weiterleitung `--anim` |
+| `app/third_party/` | Schrift und Icons aus fossasia/led-name-badge-ls32 |
 | `tools/anim_upload.py` | Upload in den Animationsspeicher (Paket bauen, BLE, Fortsetzen, Status) |
 | `tools/anim_codec.py` | Animationsformat „ANIM v1“: Video → `.anim` |
 | `tools/*_firmware.sh`, `tools/setup_toolchain.sh`, `tools/dump_eeprom.sh` | Firmware bauen und flashen, EEPROM lesen (gemeinsame Teile in `tools/lib.sh`) |
 | `tools/linux/` | udev-Regel für die USB-Rechte unter Linux |
 | `tools/make_default_sprites.py` | erzeugt das eingebaute Start-/Ladebild der Firmware |
 | `tools/hosttest/` | Tests der Firmware-Logik auf dem Rechner (`run_store_sim.sh`) |
-| `tools/dev/` | Messwerkzeuge aus der Entwicklung (Kompressionsvergleich, BLE-Durchsatz, Diagnose) |
 | `firmware/` | Firmware-Quellcode (Basis upstream `b2137f0` + eigene Patches) |
 | `release/` | fertig gebaute Firmware für B1144C mit Prüfsumme |
-| `anim/` | Beispiel-Animationen |
-| `examples/` | Beispiel für eigenen Python-Code |
+| `examples/` | Beispiel für eigenen Python-Code, `examples/anim/` Beispiel-Animationen |
 | `legacy/` | Werkzeuge und Protokoll der Hersteller-Firmware |
 | `docs/firmware.md` | Firmware-Technik: Speicheraufbau, Patch-Liste, Messwerte |
-| `third_party/` | Schrift und Icons aus fossasia/led-name-badge-ls32 |
 
 Nicht im Repo (per `.gitignore`): `.venv/`, `toolchain/`, `firmware/build/`, `.cache/` (Zwischenspeicher von
 Badge Studio, darf jederzeit gelöscht werden), `media/` (eigene Quellvideos).
@@ -177,4 +176,4 @@ Badge Studio, darf jederzeit gelöscht werden), `media/` (eigene Quellvideos).
 - `firmware/`: **Apache-2.0** (`firmware/LICENSE.md`), © FOSSASIA und Mitwirkende. Die eigenen Änderungen
   und neuen Dateien darin stehen ebenfalls unter Apache-2.0; geänderte Dateien tragen einen Hinweis in der
   ersten Zeile, die Liste der Änderungen steht in `docs/firmware.md`
-- `third_party/lednamebadge.py`: **GPL-2.0**, © fossasia/led-name-badge-ls32
+- `app/third_party/lednamebadge.py`: **GPL-2.0**, © fossasia/led-name-badge-ls32

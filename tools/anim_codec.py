@@ -38,7 +38,7 @@ def load_frames(path, fit, crop_y, threshold, invert):
     cache = ROOT / ".cache" / ("frames_%s_%s_%s_%d_%d.pkl" % (Path(path).stem, fit, crop_y, threshold, invert))
     if cache.exists():
         return pickle.loads(cache.read_bytes())
-    sys.path.insert(0, str(ROOT))
+    sys.path.insert(0, str(ROOT / "app"))
     from video import read_frames
     imgs = read_frames(path, 0, 10 ** 6, fit, crop_y)
     frames = []

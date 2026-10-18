@@ -73,7 +73,7 @@ KEY2 halten springt auch hier in den Bootloader.
   Firmware-Updates
 - BLE-Upload-Dienst `0xF070`/`0xF071` (Protokoll im Kopf von `src/ble/profile/upload.c`), Fortsetzen nach
   Abbruch, PIN-Prüfung bei SECURITY. Gegenstück: `tools/anim_upload.py`
-- Alter Weg (Hersteller-App, `badge.py --ble`): Der Badge wandelt die Nachrichten nach dem Empfang ins neue
+- Alter Weg (Hersteller-App, `./badge --ble`): Der Badge wandelt die Nachrichten nach dem Empfang ins neue
   Format um (`src/legacyconv.c`, alle 9 Effekte plus Blinken/Lauflicht, bildgenau gegen die alten Effekte geprüft)
 - Ohne eigenes Start-/Ladebild laufen die eingebauten (`src/res/default_sprites.c`, erzeugt von
   `tools/make_default_sprites.py`):
@@ -113,7 +113,7 @@ Apache-2.0. Wer eine weitere upstream-Datei ändert, ergänzt dort dieselbe Zeil
 16. `game.c`, `data.c/.h`: Highscore nur im RAM (das Speichern löschte die Seite mit dem Config-Ende)
 17. `flashtest.c/.h` (nur `FLASHTEST`): Machbarkeitstest Animationen im Code-Flash
 18. `flashtest.c`, `ble/setup.c/.h`, `ble/peripheral.c` (nur `FLASHTEST`): BLE-Durchsatztest, Dienst 0xF060/0xF061,
-    Gegenstück `tools/dev/ble_bulktest.py`
+    Gegenstück war `tools/dev/ble_bulktest.py` (entfernt, in der Git-History bis Commit ac79cdb)
 19. `anim.c/.h` (neu): Decoder für „ANIM v1“ (Test-Player GAMES → ANIM nur mit `FLASHTEST`)
 20. `store.c/.h` (neu): Animationsspeicher (Schreiben in 256-B-Seiten mit laufendem Löschen, CRC-Prüfung im
     eigenen Task, Fortsetzen, Umwandlung des alten Formats als Zustandsmaschine)
@@ -152,7 +152,7 @@ Apache-2.0. Wer eine weitere upstream-Datei ändert, ergänzt dort dieselbe Zeil
   `canSendWriteWithoutResponse()` abfragen (macht `anim_upload.py`)
 - Kompression „ANIM v1“: pro Bild das kürzeste aus XOR zum Vorbild, Lauflängen in Schlangenlinie oder
   Wiederholung. Bad Apple (6572 Bilder, 3:39 min) = 64.750 B, also 9,9 B/Bild; lzma wäre nur ca. 10 % kleiner.
-  Vergleich der Verfahren: `tools/dev/codec_study.py`
+  Vergleich der Verfahren: `tools/dev/codec_study.py` (entfernt, in der Git-History bis Commit ac79cdb)
 - RAM: Heap + Stack ca. 6,6 KB frei (BLE-Puffer 8 KB)
 - Tempo des alten Wegs: Takt = 200 ms − 25 ms × (Tempo − 1), im Modus Animation steht jedes 44 px breite
   Bild 5 Takte

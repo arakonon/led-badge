@@ -24,7 +24,7 @@ Spalte 11 Bytes (oben → unten, MSB = links), Nachrichten direkt hintereinander
 - USB: HID `0416:5020` („wch.cn / CH583“), 64-Byte-Reports (Report-ID 0 vorangestellt), 100 ms Pause je Block
 - BLE: Service `FEE0`, 16-Byte-Writes mit Antwort auf `FEE1`, kein Koppeln nötig
 
-Umgesetzt in `badge.py` (`build()`, `Badge`, `BleBadge`). Quelle: fossasia/led-name-badge-ls32.
+Umgesetzt in `app/badge.py` (`build()`, `Badge`, `BleBadge`). Quelle: fossasia/led-name-badge-ls32.
 
 ## Gemessene Grenzen der Hersteller-Firmware
 
@@ -37,7 +37,7 @@ Umgesetzt in `badge.py` (`build()`, `Badge`, `BleBadge`). Quelle: fossasia/led-n
 | USB-Tempo | 100 ms Pause je 64-Byte-Block nötig, mit 10 ms kam nur ca. 1 KB richtig an |
 
 Tempo: Jedes Bild steht eine feste Zahl von Takten, **Takt ≈ 88,0 ms** (Modell trifft auf ≤ 2 %, Werte in
-`SPEED_TICKS`/`TICK_S` in `badge.py`):
+`SPEED_TICKS`/`TICK_S` in `app/badge.py`):
 
 | Tempo | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
 |---|---|---|---|---|---|---|---|---|
@@ -49,5 +49,5 @@ Tempo: Jedes Bild steht eine feste Zahl von Takten, **Takt ≈ 88,0 ms** (Modell
 | Problem | Lösung |
 |---|---|
 | Badge aus, reagiert auf nichts, auch nicht per USB | Firmware hängt; der Akku ist fest verlötet, Abstecken hilft nicht. Gehäuse öffnen, Reset-Taster auf der Platine drücken |
-| Nach USB-Übertragung nur die ersten Bilder ok, dann Rauschen | Übertragung zu schnell, die 100 ms je Block in `badge.py` nicht verkürzen |
+| Nach USB-Übertragung nur die ersten Bilder ok, dann Rauschen | Übertragung zu schnell, die 100 ms je Block in `app/badge.py` nicht verkürzen |
 | Rechner findet das Badge nicht per USB | Datenkabel statt Ladekabel, direkt am Rechner statt am Hub. Linux: udev-Regel aus `tools/linux/`. Test: `.venv/bin/python -c "import hid; print(hid.enumerate(0x0416, 0x5020))"` |

@@ -4,14 +4,14 @@ Video / GIF -> Animationsspeicher des Badges (Open-Source-Firmware, 240 KB, per 
 
 Am Badge vorher BT-PAIRING wählen.
 
-    .venv/bin/python video.py clip.mp4                          # ganzes Video in Originalgeschwindigkeit
-    .venv/bin/python video.py clip.mp4 --start 1:05 -t 20       # Ausschnitt ab 1:05, 20 s lang
-    .venv/bin/python video.py clip.mp4 --every 2                # jedes 2. Bild, gleiche Länge (halbe Bildrate)
-    .venv/bin/python video.py clip.mp4 --every 4 --timelapse    # jedes 4. Bild im Originaltakt: 4x schneller
-    .venv/bin/python video.py clip.mp4 --fit stretch            # ganzes Bild auf 44x11 gequetscht
-    .venv/bin/python video.py clip.mp4 --invert                 # weiß <-> schwarz tauschen
-    .venv/bin/python video.py clip.mp4 --preview                # nur Vorschau (video_preview.gif), nichts senden
-    .venv/bin/python video.py clip.mp4 --pin 1234               # SECURITY am Badge an: angezeigte PIN
+    .venv/bin/python app/video.py clip.mp4                          # ganzes Video in Originalgeschwindigkeit
+    .venv/bin/python app/video.py clip.mp4 --start 1:05 -t 20       # Ausschnitt ab 1:05, 20 s lang
+    .venv/bin/python app/video.py clip.mp4 --every 2                # jedes 2. Bild, gleiche Länge (halbe Bildrate)
+    .venv/bin/python app/video.py clip.mp4 --every 4 --timelapse    # jedes 4. Bild im Originaltakt: 4x schneller
+    .venv/bin/python app/video.py clip.mp4 --fit stretch            # ganzes Bild auf 44x11 gequetscht
+    .venv/bin/python app/video.py clip.mp4 --invert                 # weiß <-> schwarz tauschen
+    .venv/bin/python app/video.py clip.mp4 --preview                # nur Vorschau (video_preview.gif), nichts senden
+    .venv/bin/python app/video.py clip.mp4 --pin 1234               # SECURITY am Badge an: angezeigte PIN
 
 Passt es nicht in den Speicher, wird automatisch jedes N-te Bild genommen (N so klein wie möglich).
 Bad Apple (3:39 min, 30 fps) passt komplett (ca. 64 KB).
@@ -30,7 +30,7 @@ import sys
 
 from PIL import Image
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "tools"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
 from anim_upload import CAPACITY, UploadError, build_bundle, frames_to_anim, upload  # noqa: E402
 
 W, H = 44, 11
@@ -133,7 +133,7 @@ def main():
         raise SystemExit("Zu groß für den Speicher - größeres --every oder kürzeren Bereich (-t) wählen")
 
     if a.preview:
-        out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "video_preview.gif")
+        out = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "video_preview.gif")
         big = [f.resize((W * 8, H * 8), Image.NEAREST).convert("RGB").quantize(palette=BW_PALETTE, dither=Image.Dither.NONE)
                for f in frames]
         big[0].save(out, save_all=True, append_images=big[1:], optimize=False, disposal=1,

@@ -2,7 +2,7 @@
 """
 Steuerung des 11x44 LED-Namensschilds (USB 0416:5020, WCH CH583) vom Mac aus.
 
-Nutzt Schrift und Icons aus fossasia/led-name-badge-ls32 (third_party/lednamebadge.py).
+Nutzt Schrift und Icons aus fossasia/led-name-badge-ls32 (app/third_party/lednamebadge.py).
 Übertragung per USB (hidapi, 64-Byte-Reports) oder Bluetooth LE (bleak,
 Service FEE0 / Characteristic FEE1, 16-Byte-Pakete) - beides dasselbe Datenformat.
 Es werden nur Nachrichten in den Speicher geschrieben (wie bei der App) -
@@ -245,7 +245,7 @@ def main():
         print(" ".join(":%s:" % k for k in SimpleTextAndIcons.bitmap_named))
         return
     if a.anim:
-        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "tools"))
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
         import anim_upload
         args = sys.argv[:1] + a.anim + (["--pin", a.pin] if a.pin else []) + \
             ["--ble-timeout", str(a.ble_timeout)]

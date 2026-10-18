@@ -2,21 +2,21 @@
 """
 Video / GIF -> Animation fürs 11x44 LED-Badge (Modus 5, bis 8 x 42 = 336 Frames).
 
-    .venv/bin/python video.py clip.mp4                          # volles Tempo, so viel vom Clip wie passt (~22 s)
-    .venv/bin/python video.py clip.mp4 -t 60                    # 60 s -> schnellstes Tempo, bei dem alles passt
-    .venv/bin/python video.py clip.mp4 --all                    # Zeitraffer: ganzes Video, jedes N-te Bild (N automatisch)
-    .venv/bin/python video.py clip.mp4 --every 10 --start 1:00  # Zeitraffer: jedes 10. Bild ab 1:00, so weit es passt
-    .venv/bin/python video.py clip.mp4 --start 1:05 -t 20       # Ausschnitt ab 1:05, 20 s lang
-    .venv/bin/python video.py clip.mp4 --fit crop --crop-y 0.4  # Bild auf volle Breite, Streifen etwas über der Mitte
-    .venv/bin/python video.py clip.mp4 --invert                 # weiß <-> schwarz tauschen
-    .venv/bin/python video.py clip.mp4 --preview                # nur Vorschau (video_preview.gif), nichts senden
+    .venv/bin/python legacy/video.py clip.mp4                          # volles Tempo, so viel vom Clip wie passt (~22 s)
+    .venv/bin/python legacy/video.py clip.mp4 -t 60                    # 60 s -> schnellstes Tempo, bei dem alles passt
+    .venv/bin/python legacy/video.py clip.mp4 --all                    # Zeitraffer: ganzes Video, jedes N-te Bild (N automatisch)
+    .venv/bin/python legacy/video.py clip.mp4 --every 10 --start 1:00  # Zeitraffer: jedes 10. Bild ab 1:00, so weit es passt
+    .venv/bin/python legacy/video.py clip.mp4 --start 1:05 -t 20       # Ausschnitt ab 1:05, 20 s lang
+    .venv/bin/python legacy/video.py clip.mp4 --fit crop --crop-y 0.4  # Bild auf volle Breite, Streifen etwas über der Mitte
+    .venv/bin/python legacy/video.py clip.mp4 --invert                 # weiß <-> schwarz tauschen
+    .venv/bin/python legacy/video.py clip.mp4 --preview                # nur Vorschau (video_preview.gif), nichts senden
 
 Darstellung (--fit):
     letterbox  ganzes Bild, Seitenverhältnis bleibt, schmal in der Mitte (bei 4:3 ca. 15x11 px)
     crop       volle Breite 44 px, aus dem Bild wird ein waagerechter Streifen geschnitten (Standard)
     stretch    ganzes Bild auf 44x11 gequetscht
 
-Bildraten je Tempo: an diesem Badge gemessen, siehe SPEED_TICKS in badge.py (Tempo 8 = ~11,4 Bilder/s).
+Bildraten je Tempo: an diesem Badge gemessen, siehe SPEED_TICKS in app/badge.py (Tempo 8 = ~11,4 Bilder/s).
 """
 import argparse
 import sys
@@ -25,7 +25,7 @@ import subprocess
 
 from PIL import Image
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # badge.py, pong.py
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "app"))  # badge.py
 from badge import SPEED_FPS, Badge, BleBadge, image
 from pong import FRAME_W, FRAMES_PER_MSG, MAX_FRAMES, messages
 

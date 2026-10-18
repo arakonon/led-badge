@@ -39,6 +39,6 @@ der Nutzer sie am Badge bestätigt hat: `tools/build_firmware.sh --release`, dan
 - Ob der Bootloader per KEY2 kam (und nicht per C3-Trick), zeigt nur das Skript-Log (macOS: `USB: [21984 17224]`,
   Linux: `4348:55e0`).
   Aussagen wie „geht“ ohne Beleg nicht als bestätigt eintragen
-- Badge Studio testen: `.venv/bin/python gui.py --no-browser` (Port 8765). Eine laufende Instanz wird
+- Badge Studio testen: `.venv/bin/python app/gui.py --no-browser` (Port 8765). Eine laufende Instanz wird
   wiederverwendet, also vorher `pgrep -fl gui.py`
 - Start-/Ladebild nie an eine Firmware vor Patch 33 senden (löscht Block 0 des Animationsspeichers)

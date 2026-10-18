@@ -11,9 +11,9 @@ Ablauf einer Schleife: Aufschlag links, viele Ballwechsel mit wechselnden Winkel
 und steigendem Tempo, am Ende verpasst der linke Schläger den Ball -> kurze Pause -> neuer Aufschlag
 (= Frame 0). Die Bahnen werden aus Trefferpunkten berechnet, daher passt alles nahtlos.
 
-    .venv/bin/python pong.py               # per USB senden (danach abstecken)
-    .venv/bin/python pong.py --seed 7      # andere Partie
-    .venv/bin/python pong.py --preview     # nur Vorschau schreiben (pong_preview.gif/.png)
+    .venv/bin/python legacy/pong.py               # per USB senden (danach abstecken)
+    .venv/bin/python legacy/pong.py --seed 7      # andere Partie
+    .venv/bin/python legacy/pong.py --preview     # nur Vorschau schreiben (pong_preview.gif/.png)
 """
 import argparse
 import math
@@ -23,7 +23,7 @@ import random
 from PIL import Image
 
 import sys
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # badge.py
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "app"))  # badge.py
 from badge import SPEED_FPS, Badge, BleBadge, image
 
 W, H = 44, 11           # sichtbare Fläche

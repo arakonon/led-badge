@@ -25,13 +25,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from badge import text as badge_text
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "tools"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
 import anim_codec  # noqa: E402
 import anim_upload  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATIC = os.path.join(HERE, "gui")
-CACHE = os.path.join(HERE, ".cache")
+CACHE = os.path.join(os.path.dirname(HERE), ".cache")
 DEFAULT_PORT = 8765
 APP_ID = "badge-studio"
 W, H = 44, 11
