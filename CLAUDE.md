@@ -10,10 +10,16 @@ neue Dateien `/* Neu fuer led-badge, Apache-2.0 wie die uebrige Firmware (siehe 
 ## Stand (18.10.2026)
 
 - Auf dem Badge: `firmware/build/b1144c/badgemagic-ch582.bin` (Standard-Build, Patches 1–35, ohne FLASHTEST),
-  SECURITY aus, im Speicher Testinhalte. Alles am Badge bestätigt
+  SECURITY aus, im Speicher Testinhalte. Alles am Badge bestätigt. Identisch mit `release/badgemagic-b1144c.bin`
 - Offen/bewusst nicht weiter verfolgt: USB im Normalbetrieb (#152, bräuchte einen USB-UART-Adapter)
 - `firmware/.git` ist ein lokaler Klon von upstream (vom äußeren Repo ignoriert, nur lokal vorhanden):
   `git -C firmware diff` zeigt die eigenen Änderungen, neue Dateien sind dort untracked
+
+## Fertige Firmware in release/
+
+`release/badgemagic-b1144c.bin` ist die Firmware für Fremde. Nach einer Firmware-Änderung erst aktualisieren, wenn
+der Nutzer sie am Badge bestätigt hat: `tools/build_firmware.sh --release`, dann in `release/README.md` den Stand
+(Patch-Nummern) anpassen. Die Prüfsumme schreibt das Skript selbst.
 
 ## Arbeitsablauf am Badge
 

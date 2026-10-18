@@ -31,11 +31,15 @@ git clone https://github.com/arakonon/led-badge.git && cd led-badge
 > **Achtung:** Die Original-Firmware des Herstellers ist auslesegeschützt und lässt sich **nicht sichern**. Nach
 > dem Flashen ist sie weg, die Hersteller-App funktioniert aber weiter (über den alten Weg).
 
+Eine fertig gebaute Firmware liegt in `release/`, zum Flashen braucht es nur das Flash-Tool wchisp:
+
 ```sh
-tools/setup_toolchain.sh      # Compiler + Flash-Tool nach toolchain/ (ca. 1,5 GB)
-tools/build_firmware.sh       # baut firmware/build/b1144c/badgemagic-ch582.bin
-tools/flash_firmware.sh       # wartet auf den Bootloader und flasht
+tools/setup_toolchain.sh --flash-only   # wchisp nach toolchain/ (ca. 2 MB)
+tools/flash_firmware.sh                 # wartet auf den Bootloader und flasht release/badgemagic-b1144c.bin
 ```
+
+Wer selbst bauen will (Compiler ca. 1,5 GB): `tools/setup_toolchain.sh`, dann `tools/build_firmware.sh`.
+`flash_firmware.sh` nimmt danach automatisch den eigenen Build statt der Datei aus `release/`.
 
 `flash_firmware.sh` wartet bis zu 5 Minuten darauf, dass sich das Badge im Bootloader meldet. Wie man es dort
 hinbringt, hängt davon ab, was gerade darauf läuft.
@@ -142,6 +146,7 @@ Mit Security am Badge jeweils `--pin 1234` anhängen. Eigene Animationen in Pyth
 | `tools/hosttest/` | Tests der Firmware-Logik auf dem Mac (`run_store_sim.sh`) |
 | `tools/dev/` | Messwerkzeuge aus der Entwicklung (Kompressionsvergleich, BLE-Durchsatz, Diagnose) |
 | `firmware/` | Firmware-Quellcode (Basis upstream `b2137f0` + eigene Patches) |
+| `release/` | fertig gebaute Firmware für B1144C mit Prüfsumme |
 | `anim/` | Beispiel-Animationen |
 | `examples/` | Beispiel für eigenen Python-Code |
 | `legacy/` | Werkzeuge und Protokoll der Hersteller-Firmware |

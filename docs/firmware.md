@@ -18,6 +18,7 @@ Basis von upstream-Commit **`b2137f0`** plus den eigenen Änderungen unten. Ziel
 ```sh
 tools/setup_toolchain.sh          # einmalig: xPack RISC-V GCC 15.2.0 + wchisp nach toolchain/
 tools/build_firmware.sh           # → firmware/build/b1144c/badgemagic-ch582.bin
+tools/build_firmware.sh --release # zusätzlich nach release/ kopieren, Prüfsumme in release/README.md
 tools/hosttest/run_store_sim.sh   # Host-Tests (clang): Encoder, Umwandlung, Upload mit simuliertem Flash
 ```
 
