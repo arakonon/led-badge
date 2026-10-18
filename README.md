@@ -37,9 +37,32 @@ tools/build_firmware.sh       # baut firmware/build/b1144c/badgemagic-ch582.bin
 tools/flash_firmware.sh       # wartet auf den Bootloader und flasht
 ```
 
-Zum Flashen das Badge per USB an den Mac stecken und **KEY2 ca. 3 s halten**, bis ein einzelnes Pixel
-leuchtet. Bei der Original-Firmware (oder wenn nichts mehr reagiert) startet der Bootloader nur über einen
-Trick mit geöffnetem Gehäuse, siehe [docs/firmware.md](docs/firmware.md#flashen).
+`flash_firmware.sh` wartet bis zu 5 Minuten darauf, dass sich das Badge im Bootloader meldet. Wie man es dort
+hinbringt, hängt davon ab, was gerade darauf läuft.
+
+### Erstes Flashen: der C3-Trick
+
+Auf einem neuen Badge (Original-Firmware) oder wenn die Firmware hängt und keine Taste mehr reagiert, startet
+der Bootloader nur nach einem echten Neustart. Den gibt es normalerweise nicht, weil der Akku fest verlötet ist:
+Ab- und Anstecken reicht nicht, und der RESET-Taster auf der Platine startet nur die Firmware neu. Ausweg:
+
+1. Gehäuse öffnen, Badge per USB an den Mac stecken
+2. `tools/flash_firmware.sh` starten
+3. **KEY2 gedrückt halten**
+4. Mit einer Metallpinzette **C3 kurz überbrücken**, also beide Kontakte des Bauteils gleichzeitig berühren.
+   C3 ist das kleine Bauteil zwischen IC1 und dem RESET-Taster (Foto unten). Das erzwingt einen Neustart wie
+   beim Einschalten
+5. KEY2 erst loslassen, wenn das Skript „ISP-Bootloader erkannt“ meldet. Danach flasht es und endet mit
+   „FERTIG“. Klappt es nicht, Schritte 3–5 wiederholen, solange das Skript noch wartet
+
+Vorsicht: nur C3 überbrücken und mit der Pinzette keine anderen Bauteile berühren, der Akku ist angeschlossen.
+
+![C3 auf der Platine, links neben dem RESET-Taster (Foto aus dem upstream-Projekt)](docs/img/c3_bootloader.jpg)
+
+### Alle weiteren Male
+
+Läuft schon diese Firmware, reicht **KEY2 ca. 3 s halten** (Badge am USB), bis ein einzelnes Pixel leuchtet.
+Das geht im Menü und auch aus der Absturzanzeige.
 
 ## Bedienung am Badge
 
@@ -102,7 +125,7 @@ Mit Security am Badge jeweils `--pin 1234` anhängen. Eigene Animationen in Pyth
 | „Badge lehnt ab“ | Security ist an: die PIN angeben, die das Badge gerade zeigt |
 | Upload bricht ab | Denselben Befehl noch mal starten, er setzt an der Abbruchstelle fort |
 | ANIMATION zeigt „NO DATA“ | Speicher leer oder letzter Upload unvollständig: erneut senden |
-| Badge hängt, KEY2 reagiert nicht | Bootloader per C3-Trick starten und neu flashen, siehe `docs/firmware.md` |
+| Badge hängt, KEY2 reagiert nicht | Bootloader per [C3-Trick](#erstes-flashen-der-c3-trick) starten und neu flashen |
 | Anzeige „C … P …“ | Absturz der Firmware; KEY2 halten startet den Bootloader. Auflösen siehe `docs/firmware.md` |
 
 ## Aufbau des Repos
@@ -131,6 +154,7 @@ Badge Studio, darf jederzeit gelöscht werden), `media/` (eigene Quellvideos).
 ## Lizenzen
 
 - Eigener Code: **GPL-2.0** (`LICENSE`)
-- `firmware/`: **Apache-2.0** (`firmware/LICENSE.md`), © FOSSASIA und Mitwirkende, mit eigenen Änderungen
-  (Liste in `docs/firmware.md`)
+- `firmware/`: **Apache-2.0** (`firmware/LICENSE.md`), © FOSSASIA und Mitwirkende. Die eigenen Änderungen
+  und neuen Dateien darin stehen ebenfalls unter Apache-2.0; geänderte Dateien tragen einen Hinweis in der
+  ersten Zeile, die Liste der Änderungen steht in `docs/firmware.md`
 - `third_party/lednamebadge.py`: **GPL-2.0**, © fossasia/led-name-badge-ls32
