@@ -164,6 +164,11 @@ Apache-2.0. Wer eine weitere upstream-Datei ändert, ergänzt dort dieselbe Zeil
     `player_start(fb, item)`, ein einzelner Eintrag läuft in Schleife. `main.c`: Bei mehr als einem Eintrag
     zeigt ANIMATION eine Auswahl (ALL + Namen, ohne Namen „ANIM n“), zu lange Namen laufen unter dem Cursor
     hin und her (`LIST_TICK`), KEY2 lang beim Abspielen führt zurück in die Auswahl
+42. `ble/peripheral.c`, `ble/setup.h`, `main.c`: `ble_disable_advertise()` trennt auch eine bestehende
+    Verbindung, nach einem Verbindungsende wird nur noch geworben, wenn BT-PAIRING aktiv ist (upstream immer).
+    Beim Verlassen von BT-PAIRING aus (außer `ble_always_on`). Vorher blieb das Handy nach einem Upload mit der
+    Badge Magic App verbunden und belegte die einzige Verbindung, Badge Studio fand den Badge erst nach Aus/An
+    und Handy-Bluetooth aus
 
 ## Erkenntnisse
 

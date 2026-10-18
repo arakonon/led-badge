@@ -69,6 +69,8 @@ static void processTMOSMsg(tmos_event_hdr_t *pMsg)
 	}
 }
 
+static uint8_t adv_wanted = TRUE; // nach einem Verbindungsende wieder werben?
+
 static void enable_advertising(uint8_t enable)
 {
 	GAPRole_SetParameter(GAPROLE_ADVERT_ENABLED, sizeof(uint8), &enable);
@@ -103,7 +105,9 @@ static void link_onTerminated(gapRoleEvent_t *pe)
 	gapTerminateLinkEvent_t *event = (gapTerminateLinkEvent_t *)pe;
 	GAPRole_TerminateLink(pe->linkCmpl.connectionHandle);
 	legacy_reset_auth(); //clears authorised flag on disconnect
-	enable_advertising(TRUE);
+	// upstream warb hier immer, auch ausserhalb von BT-PAIRING. Ein Handy
+	// konnte sich so gleich wieder verbinden und den Badge belegen
+	enable_advertising(adv_wanted);
 
 	if(event->connectionHandle == conn_list.connHandle) {
 		conn_list.connHandle = GAP_CONNHANDLE_INIT;
@@ -236,14 +240,18 @@ uint8_t ble_conn_phy(void)
 
 void ble_enable_advertise()
 {
-	uint8 e = TRUE;
-	GAPRole_SetParameter(GAPROLE_ADVERT_ENABLED, sizeof(uint8), &e);
+	adv_wanted = TRUE;
+	enable_advertising(TRUE);
 }
 
+// Trennt auch eine bestehende Verbindung: Sonst blieb z. B. das Handy nach
+// einem Upload verbunden, und es gibt nur eine Verbindung
 void ble_disable_advertise()
 {
-	uint8 e = FALSE;
-	GAPRole_SetParameter(GAPROLE_ADVERT_ENABLED, sizeof(uint8), &e);
+	adv_wanted = FALSE;
+	enable_advertising(FALSE);
+	if (conn_list.connHandle != GAP_CONNHANDLE_INIT)
+		GAPRole_TerminateLink(conn_list.connHandle);
 }
 
 // len should not exceed 20 chars excluding null-terminate char. Otherwise it

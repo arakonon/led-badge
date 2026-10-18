@@ -9,7 +9,7 @@ void ble_hardwareInit(void);
 void peripheral_init(void);
 
 void ble_enable_advertise();
-void ble_disable_advertise();
+void ble_disable_advertise();  // trennt auch eine bestehende Verbindung
 
 extern uint8_t ble_init_status;
 uint16_t ble_conn_interval(void);   // Einheiten von 1,25 ms, 0 = nicht verbunden

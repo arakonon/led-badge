@@ -955,6 +955,10 @@ static void anim_back(void)
 
 void return_to_menu()
 {
+    // BT-PAIRING verlassen: nicht mehr erreichbar, eine offene Verbindung
+    // (z. B. Handy-App) wird getrennt
+    if (mode == DOWNLOAD && !badge_cfg.ble_always_on)
+        ble_disable_advertise();
     stop_all_animation();
     progress_end();
     tmos_stop_task(common_taskid, STOPWATCH_TICK);
