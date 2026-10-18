@@ -100,9 +100,22 @@ def load_video(path):
     return meta
 
 
+def downloads_dir():
+    """Downloads-Ordner. Unter Linux per xdg-user-dir (heißt dort je nach Sprache anders)."""
+    try:
+        d = subprocess.run(["xdg-user-dir", "DOWNLOAD"], capture_output=True, text=True).stdout.strip()
+        if d and os.path.isdir(d):
+            return d
+    except OSError:  # macOS: gibt es nicht
+        pass
+    return os.path.expanduser("~/Downloads")
+
+
 def list_videos():
-    folder = os.path.expanduser("~/Downloads")
+    folder = downloads_dir()
     out = []
+    if not os.path.isdir(folder):
+        return out
     for name in os.listdir(folder):
         p = os.path.join(folder, name)
         if name.lower().endswith(VIDEO_EXT) and os.path.isfile(p):

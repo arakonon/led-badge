@@ -6,7 +6,7 @@ Eigene Videos, GIFs, Bilder, Texte und gemalte Animationen per Bluetooth auf ein
 - **Firmware** (`firmware/`): [FOSSASIA badgemagic-firmware](https://github.com/fossasia/badgemagic-firmware)
   mit vielen Erweiterungen, darunter ein 240-KB-Animationsspeicher (Bad Apple komplett passt in 64 KB),
   eigenes Start-/Ladebild, Helligkeitsstufen, Game of Life und Fehlerkorrekturen
-- **Badge Studio**: Weboberfläche auf dem Mac zum Umwandeln und Senden
+- **Badge Studio**: Weboberfläche im Browser zum Umwandeln und Senden
 - **Kommandozeilen-Werkzeuge** und eine kleine Python-API
 
 ![Start- und Ladebild](docs/img/default_sprites.gif)
@@ -15,9 +15,9 @@ Eigene Videos, GIFs, Bilder, Texte und gemalte Animationen per Bluetooth auf ein
 
 - **Badge mit Platine B1144C** (Chip WCH CH582M, USB-C, 2 Tasten). Andere Varianten brauchen andere
   Build-Optionen, siehe `docs/firmware.md`
-- **macOS** mit Bluetooth (Flash-Skripte nutzen `ioreg`; Badge Studio und die Python-Werkzeuge laufen
-  vermutlich auch anderswo, das ist aber ungetestet)
-- Python 3 (getestet mit 3.14), [ffmpeg](https://ffmpeg.org) für Videos (`brew install ffmpeg`)
+- **macOS** (getestet) oder **Linux** (vorbereitet, aber noch ungetestet, siehe [Linux](#linux)), jeweils mit
+  Bluetooth. Zum Flashen ein USB-C-Kabel
+- Python 3 (getestet mit 3.14), [ffmpeg](https://ffmpeg.org) für Videos (macOS: `brew install ffmpeg`)
 
 ## Einrichten
 
@@ -50,7 +50,7 @@ Auf einem neuen Badge (Original-Firmware) oder wenn die Firmware hängt und kein
 der Bootloader nur nach einem echten Neustart. Den gibt es normalerweise nicht, weil der Akku fest verlötet ist:
 Ab- und Anstecken reicht nicht, und der RESET-Taster auf der Platine startet nur die Firmware neu. Ausweg:
 
-1. Gehäuse öffnen, Badge per USB an den Mac stecken
+1. Gehäuse öffnen, Badge per USB an den Rechner stecken
 2. `tools/flash_firmware.sh` starten
 3. **KEY2 gedrückt halten**
 4. Mit einer Metallpinzette **C3 kurz überbrücken**, also beide Kontakte des Bauteils gleichzeitig berühren.
@@ -88,7 +88,7 @@ Vor jedem Senden am Badge **BT-PAIRING** wählen. USB geht mit dieser Firmware n
 ### Badge Studio
 
 ```sh
-./studio                      # oder Doppelklick auf „Badge Studio.command“
+./studio                      # macOS auch per Doppelklick auf „Badge Studio.command“
 ```
 
 Öffnet den Browser (`http://localhost:8765`). Oben die Quelle wählen:
@@ -121,11 +121,25 @@ Animationsspeicher. Bricht er ab, einfach noch mal senden: Er setzt fort.
 
 Mit Security am Badge jeweils `--pin 1234` anhängen. Eigene Animationen in Python: `examples/eigener_code.py`.
 
+## Linux
+
+Alles ist für Linux vorbereitet, aber mangels Testgerät **noch nicht unter Linux ausprobiert**. Die Skripte
+erkennen das System selbst und laden die passenden Werkzeuge (x64 und arm64, z. B. Raspberry Pi mit 64-Bit-System).
+Zusätzlich zu den Schritten oben:
+
+- Pakete: `python3-venv` (falls kein [uv](https://docs.astral.sh/uv/)), `ffmpeg`, `bluez`
+- USB-Rechte zum Flashen: `tools/setup_toolchain.sh` zeigt den Befehl, der `tools/linux/99-led-badge.rules`
+  nach `/etc/udev/rules.d/` kopiert. Ohne die Regel meldet wchisp einen Zugriffsfehler
+- Badge Studio mit `./studio` starten (`Badge Studio.command` ist nur für macOS). Die Dateiliste zeigt den
+  Downloads-Ordner (per `xdg-user-dir`)
+
+Rückmeldungen, ob es klappt, sind willkommen.
+
 ## Fehlerbehebung
 
 | Problem | Lösung |
 |---|---|
-| „Kein Badge gefunden“ | Am Badge BT-PAIRING wählen, dann innerhalb von 30 s senden. Bluetooth am Mac an? |
+| „Kein Badge gefunden“ | Am Badge BT-PAIRING wählen, dann innerhalb von 30 s senden. Bluetooth am Rechner an? |
 | „Badge lehnt ab“ | Security ist an: die PIN angeben, die das Badge gerade zeigt |
 | Upload bricht ab | Denselben Befehl noch mal starten, er setzt an der Abbruchstelle fort |
 | ANIMATION zeigt „NO DATA“ | Speicher leer oder letzter Upload unvollständig: erneut senden |
@@ -141,9 +155,10 @@ Mit Security am Badge jeweils `--pin 1234` anhängen. Eigene Animationen in Pyth
 | `badge.py`, `badge` | Texte per Bluetooth (alter Weg), Python-API, Weiterleitung `--anim` |
 | `tools/anim_upload.py` | Upload in den Animationsspeicher (Paket bauen, BLE, Fortsetzen, Status) |
 | `tools/anim_codec.py` | Animationsformat „ANIM v1“: Video → `.anim` |
-| `tools/*_firmware.sh`, `tools/setup_toolchain.sh`, `tools/dump_eeprom.sh` | Firmware bauen und flashen, EEPROM lesen |
+| `tools/*_firmware.sh`, `tools/setup_toolchain.sh`, `tools/dump_eeprom.sh` | Firmware bauen und flashen, EEPROM lesen (gemeinsame Teile in `tools/lib.sh`) |
+| `tools/linux/` | udev-Regel für die USB-Rechte unter Linux |
 | `tools/make_default_sprites.py` | erzeugt das eingebaute Start-/Ladebild der Firmware |
-| `tools/hosttest/` | Tests der Firmware-Logik auf dem Mac (`run_store_sim.sh`) |
+| `tools/hosttest/` | Tests der Firmware-Logik auf dem Rechner (`run_store_sim.sh`) |
 | `tools/dev/` | Messwerkzeuge aus der Entwicklung (Kompressionsvergleich, BLE-Durchsatz, Diagnose) |
 | `firmware/` | Firmware-Quellcode (Basis upstream `b2137f0` + eigene Patches) |
 | `release/` | fertig gebaute Firmware für B1144C mit Prüfsumme |

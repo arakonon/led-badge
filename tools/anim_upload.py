@@ -180,10 +180,16 @@ async def upload_once(dev, data, crc, pin, log, progress, target=0):
         # CoreBluetooth voll, verwirft macOS Pakete stillschweigend. Deshalb selbst warten.
         periph = getattr(getattr(client, "_backend", None), "_peripheral", None)
 
+        sent = 0
+
         async def ready():
             if periph is not None:
                 while not periph.canSendWriteWithoutResponse():
                     await asyncio.sleep(0.001)
+            elif sent and sent % 64 == 0:
+                # Ohne CoreBluetooth (z. B. Linux/BlueZ) gibt es diese Abfrage nicht. Ersatz: ab und zu lesen,
+                # die Antwort kommt erst nach allen Writes davor. So stauen sich nie mehr als 64 Pakete auf
+                await client.read_gatt_char(char)
 
         t0 = time.perf_counter()
         start, last, gaps = off, t0, 0
@@ -192,6 +198,7 @@ async def upload_once(dev, data, crc, pin, log, progress, target=0):
                 await ready()
                 await client.write_gatt_char(
                     char, bytes([2]) + struct.pack("<I", off) + data[off:off + chunk], response=False)
+                sent += 1
                 now = time.perf_counter()
                 if now - last > 0.5:
                     last = now

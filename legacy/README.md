@@ -50,4 +50,4 @@ Tempo: Jedes Bild steht eine feste Zahl von Takten, **Takt ≈ 88,0 ms** (Modell
 |---|---|
 | Badge aus, reagiert auf nichts, auch nicht per USB | Firmware hängt; der Akku ist fest verlötet, Abstecken hilft nicht. Gehäuse öffnen, Reset-Taster auf der Platine drücken |
 | Nach USB-Übertragung nur die ersten Bilder ok, dann Rauschen | Übertragung zu schnell, die 100 ms je Block in `badge.py` nicht verkürzen |
-| Mac findet das Badge nicht per USB | Datenkabel statt Ladekabel, direkt am Mac statt am Hub. Test: `.venv/bin/python -c "import hid; print(hid.enumerate(0x0416, 0x5020))"` |
+| Rechner findet das Badge nicht per USB | Datenkabel statt Ladekabel, direkt am Rechner statt am Hub. Linux: udev-Regel aus `tools/linux/`. Test: `.venv/bin/python -c "import hid; print(hid.enumerate(0x0416, 0x5020))"` |

@@ -15,6 +15,9 @@ neue Dateien `/* Neu fuer led-badge, Apache-2.0 wie die uebrige Firmware (siehe 
 - `firmware/.git` ist ein lokaler Klon von upstream (vom äußeren Repo ignoriert, nur lokal vorhanden):
   `git -C firmware diff` zeigt die eigenen Änderungen, neue Dateien sind dort untracked
 
+Shell-Skripte laufen auf macOS und Linux und müssen mit dem bash 3.2 von macOS funktionieren (kein `${x,,}`,
+kein `mapfile`). Systemabhängiges gehört in `tools/lib.sh`. Linux ist bisher ungetestet (kein Testgerät).
+
 ## Fertige Firmware in release/
 
 `release/badgemagic-b1144c.bin` ist die Firmware für Fremde. Nach einer Firmware-Änderung erst aktualisieren, wenn
@@ -29,7 +32,8 @@ der Nutzer sie am Badge bestätigt hat: `tools/build_firmware.sh --release`, dan
   Pixel leuchtet. Immer nur ein Flash-Skript gleichzeitig (`pgrep -fl "flash_firmware|wchisp"`)
 - Läuft das Skript ohne Bootloader in den Timeout: nicht selbst neu starten, sondern warten, bis der Nutzer
   „bereit“ sagt
-- Ob der Bootloader per KEY2 kam (und nicht per C3-Trick), zeigt nur das Skript-Log (`USB: [21984 17224]`).
+- Ob der Bootloader per KEY2 kam (und nicht per C3-Trick), zeigt nur das Skript-Log (macOS: `USB: [21984 17224]`,
+  Linux: `4348:55e0`).
   Aussagen wie „geht“ ohne Beleg nicht als bestätigt eintragen
 - Badge Studio testen: `.venv/bin/python gui.py --no-browser` (Port 8765). Eine laufende Instanz wird
   wiederverwendet, also vorher `pgrep -fl gui.py`
