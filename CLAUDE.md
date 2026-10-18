@@ -13,7 +13,7 @@ neue Dateien `/* Neu fuer led-badge, Apache-2.0 wie die uebrige Firmware (siehe 
   SECURITY aus, im Speicher Testinhalte. Alles am Badge bestätigt. Identisch mit `release/badgemagic-b1144c.bin`
 - Offen/bewusst nicht weiter verfolgt: USB im Normalbetrieb (#152, bräuchte einen USB-UART-Adapter)
 - Upstream-PR fossasia/badgemagic-firmware#205 „Build with mainline GCC“ (18.10.2026, von arakonon, Commits mit
-  noreply-Adresse). Lokaler Klon: `~/badgemagic-firmware-pr`, Remote `fork` = arakonon/badgemagic-firmware.
+  noreply-Adresse). Lokaler Klon: `~/Desktop/Programmier Stuff/RandomRepos/badgemagic-firmware-pr`, Remote `fork` = arakonon/badgemagic-firmware.
   Am Badge getestet (mit KEY1-Testpatch, liegt dort im `git stash`). Antworten auf Rückfragen nur mit dem Nutzer
   abgestimmt. Den Speicherleck-Fix (#201) bewusst nicht eingereicht, der Melder will selbst einen PR machen
 - `firmware/.git` ist ein lokaler Klon von upstream (vom äußeren Repo ignoriert, nur lokal vorhanden):
