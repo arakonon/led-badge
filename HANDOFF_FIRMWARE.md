@@ -1,6 +1,6 @@
 # Handoff: Open-Source-Firmware auf dem LED-Badge
 
-Stand: 18.10.2026, ca. 12:30. Für einen neuen Chat: diese Datei lesen, bei Bedarf auch `~/led-badge/README.md`.
+Stand: 18.10.2026, ca. 13:05. Für einen neuen Chat: diese Datei lesen, bei Bedarf auch `~/led-badge/README.md`.
 Nutzer spricht Deutsch. Commits ohne Claude als Co-Author (globale CLAUDE.md), committen/pushen nur, wenn der Nutzer
 darum bittet. `~/led-badge` ist seit 17.10. ein
 Git-Repo, **privat auf GitHub: https://github.com/arakonon/led-badge** (Branch `main`). Es versioniert auch die Dateien
@@ -13,8 +13,8 @@ Dateien `src/anim.c/.h`, `flashtest.c/.h`, `store.c/.h`, `player.c/.h`, `legacyc
 ## Aktueller Stand
 - Die **Open-Source-Firmware** [fossasia/badgemagic-firmware](https://github.com/fossasia/badgemagic-firmware) läuft auf
   dem Badge. Die **OEM-Firmware ist weg**, ein Backup war wegen des Leseschutzes nicht möglich (Nutzer hat zugestimmt)
-- Auf dem Badge (seit 18.10., 12:44): `~/led-badge/firmware/build/b1144c/badgemagic-ch582.bin` = **Standard-Build ohne
-  FLASHTEST** (master `b2137f0` + Patches 1–16 und 20–34, s. u.). Eigenes Startbild am Badge getestet (läuft). Helligkeitsstufen 5 %/12 % passen (Nutzer).
+- Auf dem Badge (seit 18.10., 12:49): `~/led-badge/firmware/build/b1144c/badgemagic-ch582.bin` = **Standard-Build ohne
+  FLASHTEST** (master `b2137f0` + Patches 1–16 und 20–35, s. u.). Eigenes Startbild am Badge getestet (läuft). Helligkeitsstufen 5 %/12 % passen (Nutzer).
   Im Speicher: Testinhalte.
   **SECURITY ist am Badge wieder AUS**
 - Menüpunkt **SETTINGS** (ersetzt SECURITY im Hauptmenü): BRIGHTNESS (live, gespeichert) und SECURITY. Am Badge
@@ -45,11 +45,15 @@ Dateien `src/anim.c/.h`, `flashtest.c/.h`, `store.c/.h`, `player.c/.h`, `legacyc
 ## Nächste Schritte
 1. Wunschliste des Nutzers (18.10.) ist umgesetzt: Tasten tauschen, Game of Life, Bilder im Studio, eigenes Start-
    und Ladebild (Patch 33), Crewmate als Standard (Patch 34). Eigenes Startbild und die eingebauten Standardbilder
-   am Badge bestätigt (Nutzer: „passt“)
-2. Achtung: Start-/Ladebild nie an eine Firmware vor Patch 33 senden. Die kennt das Ziel-Byte nicht und löscht beim
+   am Badge bestätigt (Nutzer: „passt“). Danach (18.10.): LIFE an erster Stelle unter GAMES (Patch 35, geflasht,
+   Bootloader per KEY2 belegt, Menü am Badge noch nicht ausdrücklich bestätigt) und App-Effekte im Studio-Text
+   (s. „Projekt-Kontext“)
+2. Offen: Text mit App-Effekten aus dem Studio ans Badge senden und mit der Vorschau vergleichen (am Badge
+   BT-PAIRING wählen). Senden ist derselbe Weg wie bei Zeichnen/Medien, nur die Bildberechnung ist neu
+3. Achtung: Start-/Ladebild nie an eine Firmware vor Patch 33 senden. Die kennt das Ziel-Byte nicht und löscht beim
    Beginn Block 0 des Animationsspeichers (`anim_upload` bricht danach ab, weil `target` im Status fehlt)
-3. USB-Problem #152: bräuchte einen USB-UART-Adapter, den der Nutzer nicht hat. Nicht weiter verfolgen
-4. Alles committet und gepusht (18.10.2026: Patches 30–34, Studio-Bilder und -Ziele)
+4. USB-Problem #152: bräuchte einen USB-UART-Adapter, den der Nutzer nicht hat. Nicht weiter verfolgen
+5. Alles committet und gepusht (18.10.2026, ca. 13:05: bis Patch 35 und Studio-Text mit App-Effekten)
 
 ## Ergebnisse Umbau (17.10.2026, am Badge gemessen)
 - **Verbindungsabbruch beim alten BLE-Upload** hatte drei Ursachen, alle behoben: (a) `legacy_ble_rx()` stellte beim
@@ -157,7 +161,7 @@ Dateien `src/anim.c/.h`, `flashtest.c/.h`, `store.c/.h`, `player.c/.h`, `legacyc
 - **Menü (2 Tasten):** KEY2 kurz = hoch, KEY1 kurz = runter (mit `KEY_SWAP_UPDOWN`, beim Badge des Nutzers liegen die
   Tasten so), KEY1 lang (0,5 s) = auswählen, KEY2 lang (~1 s) = zurück, KEY2 > 2 s = Bootloader. Untermenüs ohne Umlauf.
   In ANIMATION: KEY1 kurz = Pause, KEY2 kurz = Eintrag festhalten / nächster.
-  GAMES = SNAKE, FLAPPY, PONG, LIFE (Test-Build zusätzlich FTEST, BLETEST, ANIM, die überschreiben 0x30000 ff.).
+  GAMES = LIFE, SNAKE, FLAPPY, PONG (Test-Build zusätzlich FTEST, BLETEST, ANIM, die überschreiben 0x30000 ff.).
   LIFE: KEY1 kurz = Pause, KEY2 kurz = neues Feld, KEY1 lang = Tempo 50/100/200/400 ms, KEY2 lang = Menü
 - **Diagnose-Firmware Pin-Scanner:** zusätzlich `-DPINSCAN=1` bauen. Sie zeigt den freien Pin an, der sich ändert,
   mit U/D für Pull-up/Pull-down
@@ -271,6 +275,8 @@ Dateien `src/anim.c/.h`, `flashtest.c/.h`, `store.c/.h`, `player.c/.h`, `legacyc
     Config-Startbild (`play_splash`, per ngctrl setzbar) läuft nur noch, wenn das Startbild nicht lesbar ist,
     das FOSSASIA-Ladelogo ebenso
 
+35. `main.c`: LIFE steht unter GAMES an erster Stelle (Nutzerwunsch, 18.10.)
+
 **Wichtig:** Die Firmware läuft im RISC-V-**User-Modus** (Startup setzt MPP nicht). Privilegierte CSRs wie `mstatus` sind
 dort verboten (illegal instruction). Interrupts deshalb über `PFIC->IRER` abschalten
 
@@ -301,5 +307,9 @@ dort verboten (illegal instruction). Interrupts deshalb über `PFIC->IRER` absch
   Ziel-Auswahl im Senden-Bereich (Animation / Startbild / Ladebild, `TARGET` in `gui/app.js`, `/api/clear`):
   beim Ladebild ist der nutzbare Bereich 28×11 rechts (`area()`), Vorschau zeigt die Akkuanzeige. Ein einzelnes
   Bild als Startbild steht 1,5 s. CLI: `anim_upload.py --target boot|charge`, `--clear boot|charge`
+- Badge Studio „Text“ (18.10.): Effekte wie die Badge-Magic-App: 9 Animationen (Links … Laser, Werte wie
+  `LEGACY_GET_ANIMATION`), Tempo 1–8, Invertieren (invertiert die Textspalten wie die App), Blinken, Laufrahmen.
+  `appFrames()` in `gui/app.js` ist ein Port von `animation.c` + `lconv_next()`, gegen den C-Code bildgenau
+  geprüft (396 Fälle, 91.089 Bilder). `/api/text` liefert dafür volle 8-px-Spalten. Senden noch nicht am Badge getestet
 - `badge.py`: `--anim` leitet an `anim_upload` weiter, `OS_TICK_MS`/`OS_ANIM_FRAME_MS` = Tempo-Modell der
   Open-Source-Firmware

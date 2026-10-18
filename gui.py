@@ -125,7 +125,8 @@ def list_media():
 # ---------------------------------------------------------------- Text (Badge-Schrift)
 
 def render_text(s):
-    """Text mit :icons: in der Schrift des Badges -> Liste von Spalten (Bit y = Zeile y)."""
+    """Text mit :icons: in der Schrift des Badges -> Liste von Spalten (Bit y = Zeile y).
+    Volle 8-px-Spalten wie bei der Badge-Magic-App, die Effekte rechnen mit dieser Breite."""
     if not s:
         return []
     buf, cols8 = badge_text(s)
@@ -134,8 +135,6 @@ def render_text(s):
         chunk = buf[c * H:(c + 1) * H]
         for bit in range(8):
             out.append(sum(1 << y for y in range(H) if chunk[y] & (0x80 >> bit)))
-    while out and not out[-1]:
-        out.pop()  # Rest der letzten 8-px-Spalte
     return out
 
 

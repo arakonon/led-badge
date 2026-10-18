@@ -13,7 +13,7 @@ let CFG = null;          // Grenzen + Tempo-Modell vom Server
 let V = null;            // geladenes Video/Bild {id, w, h, fps, count, duration, image, data}
 let R = null;            // Ergebnis {indices, speed, n, frames, hist, warn, ...}
 const S = { ...DEFAULTS, src: 'video' };   // src: video | text | draw
-const T = { text: 'Hallo :heart:', eff: 'left', speed: 15, page: 2, invert: false };
+const T = { text: 'Hallo :heart:', anim: 0, speed: 1, invert: false, flash: false, marquee: false };
 const D = { frames: [new Uint8Array(44 * 11)], cur: 0, dur: 200, tool: 'pen', onion: true, keep: true };
 let pos = 0, playing = true, acc = 0, lastT = 0;
 let hoverIdx = null, dirty = true;
@@ -201,31 +201,181 @@ async function fetchText() {
   textCols = r.cols; textFor = t;
   scheduleCompute();
 }
+// Effekte der Badge-Magic-App, Bild für Bild wie ani_* in firmware/src/animation.c und
+// lconv_next() in firmware/src/legacyconv.c (so zeigt der Badge eine Nachricht aus der App)
+const FLASH_MS = 500, MARQUE_MS = 100;
+const mod = (a, b) => ((a % b) + b) % b;
+const sshift = (v, n) => (n >= 0 ? v >>> n : v << -n);   // SIGNED_SHIFT
+function b16dialate(w, from, to) {
+  let ret = 0, i = 0, j = from;
+  for (; i < from; i++) ret |= w & (1 << i);
+  for (; i < to; i++, j += 2) ret |= ((w >> i) & 1) << j;
+  for (; i < 16; i++, j++) ret |= ((w >> i) & 1) << j;
+  return ret;
+}
+function makeAnis(buf, COLS, ROWS) {
+  const width = buf.length, pages = Math.ceil(width / COLS);
+  const bm = { step: 0 };
+  function xOffset(frame) {   // get_x_offset
+    if (pages > 1) return 0;
+    const fs = frame * COLS;
+    let cw = 0;
+    for (let k = 0; k < COLS && fs + k < width; k++) if (buf[fs + k]) cw = k + 1;
+    return cw < COLS ? Math.floor((COLS - cw) / 2) : 0;
+  }
+  function still(fb, frame) {
+    const xo = xOffset(frame);
+    let j = 0, i = frame * COLS;
+    for (; j < xo; j++) fb[j] = 0;
+    for (; j < COLS && i < width; j++, i++) fb[j] = buf[i];
+    for (; j < COLS; j++) fb[j] = 0;
+  }
+  function shiftY(fb, y, frame) {
+    const fs = frame * COLS, xo = xOffset(frame), size = Math.min(COLS - xo, width - fs);
+    let j = 0;
+    for (; j < xo; j++) fb[j] = 0;
+    for (let i = 0; i < size; j++, i++) fb[j] = sshift(buf[fs + i], y);
+    for (; j < COLS; j++) fb[j] = 0;
+  }
+  function scrollX(fb, dir) {
+    const total = width + COLS, x = mod(bm.step, total) - COLS;
+    bm.step += dir ? -1 : 1;
+    for (let i = 0; i < COLS; i++) fb[i] = i + x >= width || i + x < 0 ? 0 : buf[i + x];
+    return mod(bm.step, total);
+  }
+  function scrollY(fb, dir) {
+    const fsteps = ROWS * 3, total = fsteps * pages;
+    const frame = Math.floor(mod(bm.step, total) / fsteps), y = mod(bm.step, fsteps);
+    if (y < ROWS) shiftY(fb, y - ROWS, frame);
+    else if (y < ROWS * 2) shiftY(fb, 0, frame);
+    else shiftY(fb, y - ROWS * 2, frame);
+    bm.step += dir;
+    return mod(bm.step, total);
+  }
+  function paged(fb, fsteps) {   // ani_fixed, ani_animation
+    const total = fsteps * pages, frame = Math.floor(mod(bm.step, total) / fsteps);
+    bm.step++;
+    still(fb, frame);
+    return mod(bm.step, total);
+  }
+  function laser(fb) {
+    const fsteps = COLS * 3, total = fsteps * pages;
+    const frame = Math.floor(mod(bm.step, total) / fsteps), xo = xOffset(frame), c = mod(bm.step, fsteps);
+    const fs = frame * COLS, cc = COLS - xo, end = xo + Math.min(cc, width - fs);
+    bm.step++;
+    if (c < COLS) {   // laser_in
+      const k = mod(c - COLS, cc);
+      let i = 0;
+      for (; i < xo; i++) fb[i] = 0;
+      for (; i < xo + k; i++) fb[i] = fs + i - xo < width ? buf[fs + i - xo] : 0;
+      for (; i < end; i++) fb[i] = fs + k < width ? buf[fs + k] : 0;
+      for (; i < COLS; i++) fb[i] = 0;
+    } else if (c < COLS * 2) {
+      still(fb, frame);
+    } else {          // laser_out
+      const k = mod(c - COLS * 2, cc);
+      let i = 0;
+      for (; i < xo + k; i++) fb[i] = 0;
+      for (; i < end; i++) fb[i] = fs + i - xo < width ? buf[fs + i - xo] : 0;
+      for (; i < COLS; i++) fb[i] = 0;
+    }
+    return mod(bm.step, total);
+  }
+  function snowflake(fb) {
+    const fsteps = ROWS * 6, total = fsteps * pages;
+    const frame = Math.floor(mod(bm.step, total) / fsteps), xo = xOffset(frame), c = mod(bm.step, fsteps);
+    bm.step++;
+    if (c >= ROWS * 2 && c <= ROWS * 4) { still(fb, frame); return mod(bm.step, total); }
+    const fs = frame * COLS, size = Math.min(COLS - xo, width - fs);
+    const inn = c < ROWS * 2, y = mod(inn ? c - ROWS * 2 : -(c - ROWS * 4), ROWS * 2) - ROWS;
+    let i = 0;
+    for (; i < xo; i++) fb[i] = 0;
+    for (let k = 0; k < size; k++, i++) {
+      const w = buf[fs + k];
+      if (inn) fb[i] = y < 0 ? sshift(b16dialate(w, 0, ROWS), ROWS - y) : sshift(b16dialate(w, 0, ROWS - y), ROWS - y);
+      else fb[i] = y <= 0 ? sshift(b16dialate(w, 0, ROWS), y) : b16dialate(w, y, ROWS);
+    }
+    for (; i < COLS; i++) fb[i] = 0;
+    return mod(bm.step, total);
+  }
+  function picture(fb) {
+    const hc = COLS >> 1, frames = pages + 1, total = COLS * frames - hc;
+    const frame = Math.floor(mod(bm.step, COLS * frames) / COLS);
+    bm.step++;
+    let range, f = 0;
+    if (frame === frames - 1) {   // picture_out
+      range = mod(bm.step, COLS);
+      if (range <= hc) {
+        let i = 0;
+        for (; i <= range; i++) fb[hc + i - 1] = fb[hc - i] = 0;
+        if (i < hc) fb[hc + i - 1] = fb[hc - i] = 0xffff;
+      }
+      if (mod(bm.step, COLS) >= hc) { bm.step = 0; return 0; }
+      return mod(bm.step, total);
+    }
+    range = mod(bm.step - 1, COLS);
+    if (range > hc) { still(fb, frame); return mod(bm.step, total); }
+    f = frame * COLS;
+    let i = 0;
+    for (; i <= range; i++) {
+      fb[hc + i - 1] = hc + i - 1 + f >= width ? 0 : buf[hc + i - 1 + f];
+      fb[hc - i] = hc - i + f >= width ? 0 : buf[hc - i + f];
+    }
+    if (i < hc) fb[hc + i - 1] = fb[hc - i] = 0xffff;
+    return mod(bm.step, total);
+  }
+  return [(fb) => scrollX(fb, 0), (fb) => scrollX(fb, 1), (fb) => scrollY(fb, 1), (fb) => scrollY(fb, -1),
+    (fb) => paged(fb, COLS), (fb) => paged(fb, 5), snowflake, picture, laser];
+}
+function marque(fb, step, COLS, ROWS) {   // ani_marque
+  const tpl = 0b000100010001;
+  for (let i = 0; i < COLS - 1; i++) {
+    fb[i] &= ~((1 << (ROWS - 1)) | 1);
+    fb[i] |= (tpl >> ((step + i) % 4)) & 1;
+    fb[i] |= ((tpl >> mod(-step + i - 2, 4)) & 1) << (ROWS - 1);
+  }
+  fb[0] = tpl << (step % 4);
+  fb[COLS - 1] = tpl >> ((step + 3) % 4);
+}
+// Ein Durchlauf als Spaltenbilder, dazu der Bildabstand in ms
+function appFrames(cols, o, COLS, ROWS, maxFrames) {
+  const mask = (1 << ROWS) - 1;
+  const buf = Uint16Array.from(cols, (c) => (o.invert ? ~c : c) & mask);
+  const ani = makeAnis(buf, COLS, ROWS)[o.anim];
+  const tick = 200 - 25 * (o.speed - 1);
+  let base = tick;
+  const gcd = (a, b) => (b ? gcd(b, a % b) : a);
+  if (o.marquee) base = gcd(base, MARQUE_MS);
+  if (o.flash) base = gcd(base, FLASH_MS);
+  const content = new Uint16Array(COLS), out = [];
+  let t = 0, last = false, more = true;
+  while (more && out.length < maxFrames) {
+    if (t % tick === 0) last = ani(content) === 0;
+    const fb = Uint16Array.from(content);
+    if (o.flash && Math.floor(t / FLASH_MS) & 1) fb.fill(0);
+    if (o.marquee) marque(fb, Math.floor(t / MARQUE_MS), COLS, ROWS);
+    out.push(fb);
+    t += base;
+    more = !(last && t % tick === 0);
+  }
+  return { out, base, cut: more };
+}
 function computeText() {
   if (textFor !== T.text) {
     fetchText().catch((e) => showMsg('Text: ' + e.message, 'err'));
     if (textFor === null) return;
   }
-  const C = textCols, w = C.length, A = area(), W = A.w, H = CFG.H, px = CFG.W * H;
-  let x0s, dur;
-  if (T.eff === 'fixed') {
-    // passt: mittig; länger: Seite für Seite
-    x0s = w <= W ? [Math.floor((W - w) / 2)] : Array.from({ length: Math.ceil(w / W) }, (_, p) => -p * W);
-    dur = T.page;
-  } else {
-    const n = w + W;
-    x0s = Array.from({ length: n }, (_, k) => (T.eff === 'left' ? W - k : k - w));
-    dur = 1 / T.speed;
-  }
-  const n = x0s.length, frames = new Uint8Array(n * px);
+  const A = area(), H = CFG.H, px = CFG.W * H;
+  if (!textCols.length) { finishOwn(new Uint8Array(px), 1, 1); return; }
+  const { out, base, cut } = appFrames(textCols, T, A.w, H, CFG.os.max_frames);
+  const n = out.length, frames = new Uint8Array(n * px);
   for (let k = 0; k < n; k++) {
-    const x0 = x0s[k], base = k * px;
-    for (let x = 0; x < W; x++) {
-      const c = x - x0, col = c >= 0 && c < w ? C[c] : 0;
-      for (let y = 0; y < H; y++) frames[base + y * CFG.W + A.x0 + x] = ((col >> y) & 1) ^ (T.invert ? 1 : 0);
-    }
+    const fb = out[k], b = k * px + A.x0;
+    for (let x = 0; x < A.w; x++)
+      for (let y = 0; y < H; y++) frames[b + y * CFG.W + x] = (fb[x] >> y) & 1;
   }
-  finishOwn(frames, n, dur);
+  finishOwn(frames, n, base / 1000);
+  if (cut) { R.warn = 'Text zu lang: nach ' + n + ' Bildern abgeschnitten.'; renderStatic(); }
 }
 function computeDraw() {
   const px = CFG.W * CFG.H, n = D.frames.length, frames = new Uint8Array(n * px), x0 = area().x0;
@@ -647,13 +797,12 @@ function syncControls() {
   ][TARGET];
   // Bild: keine Zeitleiste, keine Zeit-Einstellungen
   if (V && V.image) document.querySelectorAll('[data-moving]').forEach((el) => el.classList.add('hidden'));
-  document.querySelectorAll('[data-eff]').forEach((el) => el.classList.toggle('hidden', !el.dataset.eff.split(' ').includes(T.eff)));
-  for (const [seg, val] of [['srcSeg', S.src], ['effSeg', T.eff], ['toolSeg', D.tool]])
+  for (const [seg, val] of [['srcSeg', S.src], ['effSeg', String(T.anim)], ['toolSeg', D.tool]])
     $(seg).querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === val));
-  $('tSpeed').value = T.speed; $('tSpeedOut').textContent = T.speed + ' px/s';
-  $('tPage').value = T.page; $('tPageOut').textContent = de(T.page) + ' s';
+  $('tSpeed').value = T.speed; $('tSpeedOut').textContent = T.speed;
   $('dDur').value = D.dur; $('dDurOut').textContent = D.dur + ' ms';
-  $('tInvert').checked = T.invert; $('onion').checked = D.onion; $('keepIn').checked = D.keep;
+  $('tInvert').checked = T.invert; $('tFlash').checked = T.flash; $('tMarquee').checked = T.marquee;
+  $('onion').checked = D.onion; $('keepIn').checked = D.keep;
   if (document.activeElement !== $('textIn')) $('textIn').value = T.text;
   for (const seg of ['fitSeg', 'modeSeg'])
     $(seg).querySelectorAll('button').forEach((b) => {
@@ -754,7 +903,11 @@ function saveOwn() {
 }
 function loadOwn() {
   S.src = store.get('src') || S.src;
-  Object.assign(T, store.get('text') || {});
+  const t = store.get('text') || {};
+  if (typeof t.text === 'string') T.text = t.text;
+  if (Number.isInteger(t.anim) && t.anim >= 0 && t.anim <= 8) T.anim = t.anim;
+  if (Number.isInteger(t.speed) && t.speed >= 1 && t.speed <= 8) T.speed = t.speed;   // früher px/s
+  for (const k of ['invert', 'flash', 'marquee']) T[k] = !!t[k];
   const d = store.get('draw');
   if (d && Array.isArray(d.frames) && d.frames.length) {
     D.frames = d.frames.map((str) => Uint8Array.from(String(str).padEnd(484, '0').slice(0, 484), (c) => (c === '1' ? 1 : 0)));
@@ -860,15 +1013,16 @@ function initOwn() {
   });
   $('effSeg').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
-    T.eff = b.dataset.v; syncControls(); ownChanged();
+    T.anim = +b.dataset.v; syncControls(); ownChanged();
   });
   $('toolSeg').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
     D.tool = b.dataset.v; syncControls(); saveOwn();
   });
-  for (const [id, obj, key, cast] of [['tSpeed', T, 'speed', parseInt], ['tPage', T, 'page', parseFloat], ['dDur', D, 'dur', parseInt]])
+  for (const [id, obj, key, cast] of [['tSpeed', T, 'speed', parseInt], ['dDur', D, 'dur', parseInt]])
     $(id).addEventListener('input', () => { obj[key] = cast($(id).value, 10); syncControls(); ownChanged(); });
-  $('tInvert').addEventListener('change', () => { T.invert = $('tInvert').checked; ownChanged(); });
+  for (const [id, key] of [['tInvert', 'invert'], ['tFlash', 'flash'], ['tMarquee', 'marquee']])
+    $(id).addEventListener('change', () => { T[key] = $(id).checked; ownChanged(); });
   $('onion').addEventListener('change', () => { D.onion = $('onion').checked; ownChanged(); });
   $('keepIn').addEventListener('change', () => { D.keep = $('keepIn').checked; saveOwn(); });
   $('textIn').addEventListener('input', () => { T.text = $('textIn').value; ownChanged(); });

@@ -738,7 +738,7 @@ static void enter_clock_submenu()
     disp_clock_submenu();
 }
 
-// Games submenu: 0 = Snake, 1 = Flappy, 2 = Pong, 3 = Life (4/5 = Flash-/BLE-Test, 6 = ANIM)
+// Games submenu: 0 = Life, 1 = Snake, 2 = Flappy, 3 = Pong (4/5 = Flash-/BLE-Test, 6 = ANIM)
 #ifdef FLASHTEST
 #define GAMES_COUNT 7
 #else
@@ -749,7 +749,7 @@ static int games_submenu_sel = 0;
 static void disp_games_submenu(void)
 {
     memset(fb, 0, sizeof(fb));
-    static const char *labels[] = { "SNAKE", "FLAPPY", "PONG", "LIFE", "FTEST", "BLETEST", "ANIM" };
+    static const char *labels[] = { "LIFE", "SNAKE", "FLAPPY", "PONG", "FTEST", "BLETEST", "ANIM" };
 
     int page  = games_submenu_sel / 2;
     int item0 = page * 2;
@@ -772,16 +772,16 @@ static void games_submenu_select(void)
     stop_all_animation();
     switch (games_submenu_sel) {
         case 0:
-            game_start((uint16_t *)fb);
+            life_start((uint16_t *)fb);
             break;
         case 1:
-            flappy_start((uint16_t *)fb);
+            game_start((uint16_t *)fb);
             break;
         case 2:
-            pong_start((uint16_t *)fb);
+            flappy_start((uint16_t *)fb);
             break;
         case 3:
-            life_start((uint16_t *)fb);
+            pong_start((uint16_t *)fb);
             break;
 #ifdef FLASHTEST
         case 4:

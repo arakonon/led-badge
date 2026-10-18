@@ -119,21 +119,27 @@
     <div class="card-head"><h2>Einstellungen</h2></div>
 
     <div class="group" data-src="text">
-      <label class="glabel">Text</label>
-      <div class="seg" id="effSeg">
-        <button data-v="left">Laufschrift ←</button>
-        <button data-v="right">Laufschrift →</button>
-        <button data-v="fixed">Fest</button>
+      <label class="glabel">Animation</label>
+      <div class="seg grid3" id="effSeg">
+        <button data-v="0" title="App: Left">Links</button>
+        <button data-v="1" title="App: Right">Rechts</button>
+        <button data-v="2" title="App: Up">Hoch</button>
+        <button data-v="3" title="App: Down">Runter</button>
+        <button data-v="4" title="App: Fixed">Fest</button>
+        <button data-v="6" title="App: Snowflake">Schneeflocke</button>
+        <button data-v="7" title="App: Picture">Vorhang</button>
+        <button data-v="5" title="App: Animation">Seiten</button>
+        <button data-v="8" title="App: Laser">Laser</button>
       </div>
-      <div class="row" data-eff="left right">
-        <span>Tempo</span><input type="range" id="tSpeed" min="2" max="60" step="1"><output id="tSpeedOut"></output>
-      </div>
-      <div class="row" data-eff="fixed">
-        <span title="Bei längerem Text: Anzeigedauer je 44-Pixel-Seite">Seite</span><input type="range" id="tPage" min="0.2" max="10" step="0.1"><output id="tPageOut"></output>
+      <div class="row">
+        <span title="Stufe 1–8 wie in der Badge-Magic-App: ein Schritt dauert 200 ms (1) bis 25 ms (8)">Tempo</span><input type="range" id="tSpeed" min="1" max="8" step="1"><output id="tSpeedOut"></output>
       </div>
       <div class="toggles">
         <label class="tgl"><input type="checkbox" id="tInvert"><span>Invertieren</span></label>
+        <label class="tgl"><input type="checkbox" id="tFlash"><span>Blinken</span></label>
+        <label class="tgl"><input type="checkbox" id="tMarquee"><span>Laufrahmen</span></label>
       </div>
+      <p class="hint">Wie in der Badge-Magic-App, Bild für Bild wie auf dem Badge.</p>
     </div>
 
     <div class="group" data-src="draw">
