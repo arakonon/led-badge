@@ -29,7 +29,7 @@ git clone https://github.com/arakonon/led-badge.git && cd led-badge
 ## Firmware aufspielen (einmalig)
 
 > **Achtung:** Die Original-Firmware des Herstellers ist auslesegeschützt und lässt sich **nicht sichern**. Nach
-> dem Flashen ist sie weg, die Hersteller-App funktioniert aber weiter (über den alten Weg).
+> dem Flashen ist sie weg, die Badge-Magic-App funktioniert aber weiter (siehe [Per Handy](#per-handy-badge-magic-app)).
 
 Eine fertig gebaute Firmware liegt in `release/`, zum Flashen braucht es nur das Flash-Tool wchisp:
 
@@ -85,6 +85,14 @@ nächster), **BT-PAIRING** (Empfang per Bluetooth), **CLOCK MODE** (Uhr), **GAME
 
 Vor jedem Senden am Badge **BT-PAIRING** wählen. USB geht mit dieser Firmware nicht (upstream-Fehler #152).
 
+### Per Handy: Badge Magic App
+
+Fürs Handy wird die offizielle App **Badge Magic** von FOSSASIA empfohlen (Android und iOS,
+[fossasia/badgemagic-app](https://github.com/fossasia/badgemagic-app)). Texte, Icons, Zeichnungen und alle
+Effekte funktionieren wie gewohnt: Das Badge empfängt sie auf dem alten Weg und wandelt sie danach in seinen
+Animationsspeicher um (Anzeige „RX“ → „SAVE“ → „SAVED“). Wie jeder Upload ersetzt das den bisherigen Inhalt.
+Für lange Videos, eigenes Start-/Ladebild und genaue Bildraten Badge Studio oder die Kommandozeile nehmen.
+
 ### Badge Studio
 
 ```sh
@@ -96,7 +104,7 @@ Vor jedem Senden am Badge **BT-PAIRING** wählen. USB geht mit dieser Firmware n
 - **Medien:** Video, GIF oder Bild aus „Downloads“ (oder Pfad eingeben). Ausschnitt/Strecken/Ganz,
   Helligkeitsschwelle, Invertieren, Dithering; bei Videos Start/Ende und Zeitmodus (Echtzeit, jedes N-te Bild,
   Zeitraffer)
-- **Text:** Badge-Schrift mit Icons (`:heart:` usw.) und den 9 Effekten der Hersteller-App
+- **Text:** Badge-Schrift mit Icons (`:heart:` usw.) und den 9 Effekten der Badge-Magic-App
 - **Zeichnen:** Pixel-Editor 44 × 11 mit mehreren Bildern und Bilddauer
 
 Rechts die Vorschau in echtem Tempo, das **Ziel** (*Animation*, *Startbild* beim Einschalten, *Ladebild* am USB)
