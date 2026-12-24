@@ -1,4 +1,5 @@
 # USB-Rechte fürs LED-Badge unter Linux (Installation: siehe tools/setup_toolchain.sh)
+# Die Nummer muss unter 73 liegen: TAG "uaccess" wertet systemd in 73-seat-late.rules aus
 # WCH-ISP-Bootloader des CH582 (Flashen mit wchisp)
 SUBSYSTEM=="usb", ATTRS{idVendor}=="4348", ATTRS{idProduct}=="55e0", MODE="0660", TAG+="uaccess"
 SUBSYSTEM=="usb", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="55e0", MODE="0660", TAG+="uaccess"

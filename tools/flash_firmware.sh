@@ -21,7 +21,7 @@ while [ $SECONDS -lt $end ]; do
   [ "$now" != "$last" ] && { echo "$(date +%T) USB: [${now:-nichts}]"; last=$now; }
   if bootloader_in "$now"; then
     echo "ISP-Bootloader erkannt"
-    for j in {1..15}; do "$W" -u probe 2>&1 | grep -q 'Found 1' && break; sleep 0.2; done
+    wait_bootloader_ready || { echo "Kein Zugriff auf den Bootloader"; linux_usb_hint; exit 2; }
     echo "--- config reset"; "$W" -u config reset || { linux_usb_hint; exit 2; }
     echo "--- flash"
     log=$(mktemp); "$W" -u flash "$BIN" > "$log" 2>&1 & pid=$!

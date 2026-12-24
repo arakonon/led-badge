@@ -142,12 +142,14 @@ Mit Security am Badge jeweils `--pin 1234` anhängen. Eigene Animationen in Pyth
 
 ## Linux
 
-Alles ist für Linux vorbereitet, aber mangels Testgerät **noch nicht unter Linux ausprobiert**. Die Skripte
-erkennen das System selbst und laden die passenden Werkzeuge (x64 und arm64, z. B. Raspberry Pi mit 64-Bit-System).
+Getestet auf einem Rechner (Gentoo, x64): Einrichtung, Text per Bluetooth senden (`./badge --ble`), Firmware bauen
+und flashen (KEY2-Weg). **Noch nicht ausprobiert:** Badge Studio, Videos, arm64 und das erste Flashen (C3-Trick).
+Die Skripte erkennen das System selbst und laden die passenden Werkzeuge (x64 und arm64, z. B. Raspberry Pi mit
+64-Bit-System).
 Zusätzlich zu den Schritten oben:
 
 - Pakete: `python3-venv` (falls kein [uv](https://docs.astral.sh/uv/)), `ffmpeg`, `bluez`
-- USB-Rechte zum Flashen: `tools/setup_toolchain.sh` zeigt den Befehl, der `tools/linux/99-led-badge.rules`
+- USB-Rechte zum Flashen: `tools/setup_toolchain.sh` zeigt den Befehl, der `tools/linux/70-led-badge.rules`
   nach `/etc/udev/rules.d/` kopiert. Ohne die Regel meldet wchisp einen Zugriffsfehler
 - Badge Studio mit `./studio` starten (`Badge Studio.command` ist nur für macOS). Die Dateiliste zeigt den
   Downloads-Ordner (per `xdg-user-dir`)
