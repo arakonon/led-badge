@@ -83,7 +83,7 @@ KEY2 kurz = Eintrag festhalten bzw. nächster, KEY2 lang = zurück zur Auswahl),
 Start/Stopp, KEY2 kurz = auf 0), **SETTINGS**
 (Helligkeit in 6 Stufen; Security: Uploads nur mit der angezeigten 4-stelligen PIN; Keys: die Taste kurz
 drücken, die „hoch“ sein soll, je nach Badge liegt KEY1 oben oder unten; Source: Link zum Quellcode als
-Lauftext), **OFF**.
+Lauftext), **INFO** (Akkuspannung mit Prozent und Chiptemperatur, jede Sekunde neu), **OFF**.
 
 ## Inhalte senden
 
