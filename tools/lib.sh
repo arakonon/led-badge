@@ -37,6 +37,35 @@ bootloader_in() {
   return 1
 }
 
+# Linux: Gerätedatei des Bootloaders, z. B. /dev/bus/usb/001/070 (leer, wenn keiner da ist)
+bootloader_node() {
+  for d in "${USB_SYSFS:-/sys/bus/usb/devices}"/*; do
+    [ -f "$d/idVendor" ] || continue
+    case "$(cat "$d/idVendor"):$(cat "$d/idProduct")" in
+      4348:55e0 | 1a86:55e0)
+        printf '%s/%03d/%03d\n' "${USB_DEVFS:-/dev/bus/usb}" "$(cat "$d/busnum")" "$(cat "$d/devnum")"
+        return 0 ;;
+    esac
+  done
+}
+
+# Warten, bis wchisp auf den Bootloader zugreifen kann (vorher find_wchisp aufrufen).
+# Unter Linux ohne "wchisp probe": Danach endet dort jeder weitere wchisp-Aufruf mit "Operation timed out"
+# (github.com/ch32-rs/wchisp/issues/22). Vermutlich, weil probe eine ungerade Zahl von USB-Paketen schickt und
+# der Bootloader das Data-Toggle zwischen zwei Aufrufen nicht zurücksetzt. "config reset" schickt eine gerade Zahl.
+wait_bootloader_ready() {
+  if [ "$OS" = Linux ]; then
+    for j in {1..30}; do
+      n=$(bootloader_node)
+      if [ -n "$n" ] && [ -w "$n" ]; then return 0; fi
+      sleep 0.1
+    done
+    return 1
+  fi
+  for j in {1..15}; do "$WCHISP" -u probe 2>&1 | grep -q 'Found 1' && break; sleep 0.2; done
+  return 0
+}
+
 # Hinweis, wenn wchisp den Bootloader sieht, aber nicht darauf zugreifen darf
 linux_usb_hint() {
   [ "$OS" = Linux ] || return 0

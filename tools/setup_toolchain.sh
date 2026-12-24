@@ -31,8 +31,8 @@ if [ "$1" != --flash-only ]; then "$T/xpack-riscv-none-elf-gcc-15.2.0-1/bin/risc
 "$T/wchisp/wchisp" --version
 echo "Toolchain bereit."
 
-if [ "$OS" = Linux ] && [ ! -f /etc/udev/rules.d/99-led-badge.rules ]; then
+if [ "$OS" = Linux ] && [ ! -f /etc/udev/rules.d/70-led-badge.rules ]; then
   echo
   echo "Damit wchisp ohne sudo auf den Bootloader zugreifen darf, einmalig die udev-Regel installieren:"
-  echo "  sudo cp $ROOT/tools/linux/99-led-badge.rules /etc/udev/rules.d/ && sudo udevadm control --reload-rules && sudo udevadm trigger"
+  echo "  sudo cp $ROOT/tools/linux/70-led-badge.rules /etc/udev/rules.d/ && sudo udevadm control --reload-rules && sudo udevadm trigger"
 fi
