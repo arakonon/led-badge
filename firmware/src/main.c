@@ -26,6 +26,7 @@
 #include "res/default_sprites.h"
 
 #include "power.h"
+#include "info.h"
 #include "data.h"
 #include "config.h"
 #include "debug.h"
@@ -51,13 +52,14 @@ enum MODES {
 };
 
 static int menu_cursor=0;
-#define MENU_ITEMS_COUNT 6
+#define MENU_ITEMS_COUNT 7
 static const char *menu_labels[] = {
 	"ANIMATION",
 	"BT-PAIRING",
 	"GAMES",
 	"STOPWATCH",
 	"SETTINGS",
+	"INFO",
 	"OFF"
 };
 #define MENU_IDX_ANIMATION 0
@@ -65,7 +67,8 @@ static const char *menu_labels[] = {
 #define MENU_IDX_GAMES     2
 #define MENU_IDX_STOPWATCH 3
 #define MENU_IDX_SETTINGS  4
-#define MENU_IDX_OFF       5
+#define MENU_IDX_INFO      5
+#define MENU_IDX_OFF       6
 
 #define SCAN_BOOTLD_BTN_SPEED_T         (200000) // uS
 #define UPLOAD_TICK_T         (200000) // uS
@@ -77,6 +80,7 @@ static const char *menu_labels[] = {
 #define BLE_OFF_DONE 		(1 << 7)
 #define SOURCE_TICK         (1 << 8)
 #define LIST_TICK           (1 << 9)
+#define INFO_TICK           (1 << 10)
 
 typedef enum {
     SW_STOPPED,
@@ -99,6 +103,8 @@ static void menu_up();
 static void menu_down();
 static void enter_stopwatch();
 static void disp_stopwatch();
+static void enter_info();
+static void disp_info();
 void return_to_menu();
 static void enter_games_submenu(void);
 static void enter_security_submenu();
@@ -165,6 +171,11 @@ static uint16_t common_tasks(tmosTaskID task_id, uint16_t events)
 	if (events & LIST_TICK) {
 		list_step();
 		return events ^ LIST_TICK;
+	}
+
+	if (events & INFO_TICK) {
+		disp_info();
+		return events ^ INFO_TICK;
 	}
 
 	if (events & BLE_OFF_DONE) {
@@ -237,6 +248,7 @@ static void stop_all_animation()
 	tmos_stop_task(common_taskid, BLE_NEXT_STEP);
 	tmos_stop_task(common_taskid, SOURCE_TICK);
 	tmos_stop_task(common_taskid, LIST_TICK);
+	tmos_stop_task(common_taskid, INFO_TICK);
 	memset(fb, 0, sizeof(fb));
 }
 
@@ -419,6 +431,9 @@ static void menu_select(){
         case MENU_IDX_SETTINGS:
             enter_settings_submenu();
             break;
+        case MENU_IDX_INFO:
+            enter_info();
+            break;
         case MENU_IDX_OFF:
             mode = POWER_OFF;
             memset(fb, 0, sizeof(fb));
@@ -486,6 +501,36 @@ static void enter_stopwatch()
     auxbtn_onOnePress(KEY3, NULL);
     auxbtn_onOnePress(KEY4, return_to_menu);
 #endif
+}
+
+/* INFO: Akkuspannung und Chiptemperatur, jede Sekunde neu. KEY2 lang (KEY4)
+ * zurueck, return_to_menu() stoppt den Takt ueber stop_all_animation() */
+static void disp_info()
+{
+    char batt[INFO_LINE_LEN], temp[INFO_LINE_LEN];
+    int raw = batt_raw();
+
+    // erst messen, dann zeichnen, sonst flackert die Anzeige
+    info_line_batt(batt, batt_raw2mv(raw), batt_raw2percent(raw));
+    info_line_temp(temp, chip_temperature());
+    memset(fb, 0, sizeof(fb));
+    fb_puts_small(batt, INFO_LINE_LEN, 0, 0);
+    fb_puts_small(temp, INFO_LINE_LEN, 0, 6);
+}
+
+static void enter_info()
+{
+    stop_all_animation();
+    btn_onOnePress(KEY1, NULL);
+    btn_onOnePress(KEY2, NULL);
+    btn_onLongPress(KEY1, NULL);
+    btn_onLongPress(KEY2, return_to_menu);
+#if HW_KEY_COUNT == 4
+    auxbtn_onOnePress(KEY3, NULL);
+    auxbtn_onOnePress(KEY4, return_to_menu);
+#endif
+    disp_info();
+    tmos_start_reload_task(common_taskid, INFO_TICK, 1000000 / 625);
 }
 
 /* Untermenues: KEY_UP/KEY_DOWN bewegen den Cursor, ohne Umlauf */

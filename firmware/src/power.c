@@ -122,3 +122,34 @@ int batt_raw2percent(int r)
 	}
 	return 100;
 }
+
+int batt_raw2mv(int r)
+{
+	return r * BATT_MV_NUM / 4096;
+}
+
+/* Temperatur des Chips in Grad C. Der ADC misst sonst nur den Akku, deshalb
+ * danach die Einstellung von power_init() zurueckholen. Die ersten Werte nach
+ * dem Umschalten verwerfen (Fuehler schwingt ein) */
+int chip_temperature()
+{
+	uint8_t tkey = R8_TKEY_CFG;
+	uint8_t sensor = R8_TEM_SENSOR;
+	uint8_t channel = R8_ADC_CHANNEL;
+	uint8_t cfg = R8_ADC_CFG;
+	int sum = 0;
+
+	ADC_InterTSSampInit();
+	DelayUs(100);
+	for (int i = 0; i < 4; i++)
+		ADC_ExcutSingleConver();
+	for (int i = 0; i < 16; i++)
+		sum += ADC_ExcutSingleConver();
+
+	R8_TEM_SENSOR = sensor;
+	R8_ADC_CHANNEL = channel;
+	R8_ADC_CFG = cfg;
+	R8_TKEY_CFG = tkey;
+
+	return adc_to_temperature_celsius(sum / 16);
+}

@@ -12,5 +12,7 @@ void poweroff();
 int batt_raw();
 int charging_status();
 int batt_raw2percent(int r);
+int batt_raw2mv(int r);
+int chip_temperature();
 
 #endif /* __RESET_H__ */

@@ -169,6 +169,9 @@ Apache-2.0. Wer eine weitere upstream-Datei ändert, ergänzt dort dieselbe Zeil
     Beim Verlassen von BT-PAIRING aus (außer `ble_always_on`). Vorher blieb das Handy nach einem Upload mit der
     Badge Magic App verbunden und belegte die einzige Verbindung, Badge Studio fand den Badge erst nach Aus/An
     und Handy-Bluetooth aus
+43. `info.c/.h` (neu), `power.c/.h`, `main.c`, `Makefile`: Menüpunkt INFO mit Akkuspannung, Prozent und
+    Chiptemperatur (`INFO_TICK`, jede Sekunde). `chip_temperature()` schaltet den ADC kurz auf den
+    Temperaturfühler und stellt danach die Akkumessung wieder her. Host-Test: `tools/hosttest/run_info_test.sh`
 
 ## Erkenntnisse
 
